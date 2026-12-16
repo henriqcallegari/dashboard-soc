@@ -1,0 +1,30 @@
+# Cloudflare Pages — projeto "soc-dashboard"
+# Frontend estático em public/ + Pages Functions em functions/ (mesma origem).
+#
+# SEGREDOS NÃO FICAM AQUI. Defina via painel (Pages > Settings >
+# Environment variables > Secrets) ou:
+#   npx wrangler pages secret put TENANT_ID --project-name soc-dashboard
+#   npx wrangler pages secret put CLIENT_ID --project-name soc-dashboard
+#   npx wrangler pages secret put CLIENT_SECRET --project-name soc-dashboard
+# Localmente, use .dev.vars (copie de .dev.vars.example; está no .gitignore).
+
+name = "soc-dashboard"
+pages_build_output_dir = "public"
+compatibility_date = "2024-09-23"
+
+[vars]
+# --- Variáveis NÃO secretas (podem ser versionadas) -------------------
+# Origem dos dados no SharePoint (Graph). Ajuste apenas se o site mudar.
+SITE_HOSTNAME = "tjdf.sharepoint.com"
+SITE_PATH = "/sites/NUMAD"
+DRIVE_NAME = "Documentos Compartilhados"
+FILE_PATH = "DashboardSOC/soc_data.json"
+# GRAPH_SITE_ID = ""            # opcional: preencher pula a busca do site
+CACHE_TTL_SECONDS = "60"        # cache de incidentes no backend
+REQUEST_TIMEOUT_MS = "15000"    # timeout por chamada Graph/Entra
+GRAPH_MAX_RETRIES = "3"         # retries em 429/5xx/rede (backoff)
+HEALTH_DEEP_CHECK = "false"     # true faz /api/health consultar o Graph
+APP_VERSION = "1.0.0"
+
+# Domínio personalizado (ex.: soc.seudominio.com.br) e Cloudflare Access
+# são configurados no painel — ver README.md, Etapa B.

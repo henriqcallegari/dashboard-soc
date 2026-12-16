@@ -1,0 +1,1433 @@
+
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SOC Command Center — Microsoft Defender</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+
+  <style>
+    :root {
+      --bg: #0B1120;
+      --card: #111827;
+      --border: #1F2937;
+      --text: #F1F5F9;
+      --muted: #94A3B8;
+      --cyan: #38BDF8;
+      --red: #EF4444;
+      --amber: #F59E0B;
+      --green: #10B981;
+      --blue: #3B82F6;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: 'Segoe UI', system-ui, sans-serif;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      padding: 18px 22px;
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 18px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .title-group h1 {
+      font-size: 18px;
+      letter-spacing: 0.5px;
+      font-weight: 700;
+    }
+
+    .title-group p {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    select, input, button {
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 10px;
+      font-size: 12px;
+      outline: none;
+    }
+
+    button {
+      cursor: pointer;
+      border-color: var(--cyan);
+      color: var(--cyan);
+      font-weight: 600;
+    }
+
+    button:hover {
+      background: rgba(56, 189, 248, 0.12);
+    }
+
+    button:disabled {
+      opacity: 0.5;
+      cursor: wait;
+    }
+
+    .status-pill {
+      font-size: 11px;
+      color: var(--muted);
+      margin-left: 6px;
+    }
+
+    /* KPIs */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    .kpi {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px 16px;
+      border-left: 4px solid var(--cyan);
+    }
+
+    .kpi.red { border-left-color: var(--red); }
+    .kpi.amber { border-left-color: var(--amber); }
+    .kpi.green { border-left-color: var(--green); }
+
+    .kpi .label {
+      font-size: 11px;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+    }
+
+    .kpi .value {
+      font-size: 26px;
+      font-weight: 700;
+      margin: 6px 0 2px;
+    }
+
+    .kpi .sub {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    /* Charts */
+    .charts-grid {
+      display: grid;
+      grid-template-columns: 1.1fr 1.4fr 1fr;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px 16px;
+    }
+
+    .panel h2 {
+      font-size: 13px;
+      font-weight: 600;
+      color: #E2E8F0;
+      margin-bottom: 12px;
+    }
+
+    .chart-box {
+      position: relative;
+      height: 220px;
+    }
+
+    /* Table */
+    .table-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+      gap: 10px;
+    }
+
+    .table-wrap {
+      overflow-x: auto;
+      max-height: 340px;
+      overflow-y: auto;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+
+    th {
+      position: sticky;
+      top: 0;
+      background: #1E293B;
+      color: #CBD5E1;
+      text-align: left;
+      padding: 9px 10px;
+      font-weight: 600;
+      border-bottom: 1px solid var(--border);
+    }
+
+    td {
+      padding: 8px 10px;
+      border-bottom: 1px solid #1E293B;
+      vertical-align: middle;
+    }
+
+    tr:hover td {
+      background: rgba(255, 255, 255, 0.03);
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 10px;
+      font-size: 11px;
+      font-weight: 600;
+    }
+
+    .sev-high {
+      background: rgba(239, 68, 68, 0.2);
+      color: #FCA5A5;
+      border: 1px solid rgba(239, 68, 68, 0.4);
+    }
+
+    .sev-medium {
+      background: rgba(245, 158, 11, 0.2);
+      color: #FCD34D;
+      border: 1px solid rgba(245, 158, 11, 0.4);
+    }
+
+    .sev-low {
+      background: rgba(59, 130, 246, 0.2);
+      color: #93C5FD;
+      border: 1px solid rgba(59, 130, 246, 0.4);
+    }
+
+    .st-open {
+      background: rgba(239, 68, 68, 0.15);
+      color: #F87171;
+    }
+
+    .st-closed {
+      background: rgba(16, 185, 129, 0.15);
+      color: #6EE7B7;
+    }
+
+    a.link-btn {
+      color: var(--cyan);
+      text-decoration: none;
+      font-weight: 600;
+      margin-right: 8px;
+      font-size: 11px;
+    }
+
+    a.link-btn:hover {
+      text-decoration: underline;
+    }
+
+    @media (max-width: 1100px) {
+      .kpi-grid {
+        grid-template-columns: repeat(3, 1fr);
+      }
+
+      .charts-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    @media (max-width: 650px) {
+      body {
+        padding: 12px;
+      }
+
+      .kpi-grid {
+        grid-template-columns: repeat(2, 1fr);
+      }
+
+      .table-header {
+        align-items: flex-start;
+        flex-direction: column;
+      }
+
+      #searchInput {
+        width: 100% !important;
+      }
+    }
+  </style>
+</head>
+
+<body>
+
+  <header>
+    <div class="title-group">
+      <h1>CENTRO DE OPERAÇÕES DE SEGURANÇA (SOC) — MICROSOFT DEFENDER</h1>
+      <p>
+        Monitoramento Contínuo de Incidentes, Triagem e SLAs
+        <span class="status-pill" id="lastUpdate">Carregando dados...</span>
+      </p>
+    </div>
+
+    <div class="controls">
+      <select id="filterSev">
+        <option value="">Severidade: Todas</option>
+      </select>
+
+      <select id="filterStatus">
+        <option value="">Status: Todos</option>
+      </select>
+
+      <select id="filterClass">
+        <option value="">Classificação: Todas</option>
+      </select>
+
+      <select id="filterAnalyst">
+        <option value="">Analista: Todos</option>
+      </select>
+
+      <button id="refreshButton" onclick="loadData()">
+        Atualizar Agora
+      </button>
+    </div>
+  </header>
+
+  <!-- KPIs -->
+  <section class="kpi-grid">
+
+    <div class="kpi red">
+      <div class="label">Alertas Abertos</div>
+      <div class="value" id="kpiOpen">0</div>
+      <div class="sub" id="kpiTotalSub">de 0 totais</div>
+    </div>
+
+    <div class="kpi amber">
+      <div class="label">Aguardando Ack</div>
+      <div class="value" id="kpiNoAck">0</div>
+      <div class="sub">Sem reação 👍 no Teams</div>
+    </div>
+
+    <div class="kpi">
+      <div class="label">MTTA Médio</div>
+      <div class="value" id="kpiMtta">--</div>
+      <div class="sub">Tempo médio até Ack</div>
+    </div>
+
+    <div class="kpi">
+      <div class="label">MTTR Médio</div>
+      <div class="value" id="kpiMttr">--</div>
+      <div class="sub">Tempo médio até Fechamento</div>
+    </div>
+
+    <div class="kpi red">
+      <div class="label">Taxa True Positive</div>
+      <div class="value" id="kpiTp">0%</div>
+      <div class="sub" id="kpiTpSub">0 incidentes reais</div>
+    </div>
+
+    <div class="kpi green">
+      <div class="label">Taxa False Positive</div>
+      <div class="value" id="kpiFp">0%</div>
+      <div class="sub" id="kpiFpSub">0 falsos positivos</div>
+    </div>
+
+  </section>
+
+  <!-- Gráficos -->
+  <section class="charts-grid">
+
+    <div class="panel">
+      <h2>Alertas por Severidade e Status</h2>
+      <div class="chart-box">
+        <canvas id="chartSeverity"></canvas>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Evolução Diária (Abertos vs. Fechados)</h2>
+      <div class="chart-box">
+        <canvas id="chartTrend"></canvas>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Distribuição por Classificação</h2>
+      <div class="chart-box">
+        <canvas id="chartClass"></canvas>
+      </div>
+    </div>
+
+  </section>
+
+  <!-- Tabela -->
+  <section class="panel">
+
+    <div class="table-header">
+      <h2>Fila Operacional de Incidentes (INC_Defender)</h2>
+
+      <input
+        type="text"
+        id="searchInput"
+        placeholder="Buscar por ID, título ou analista..."
+        style="width: 280px;"
+      />
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>IncidentID</th>
+            <th>CreateTime</th>
+            <th>Severity</th>
+            <th>Status</th>
+            <th>Título</th>
+            <th>Reconhecido por</th>
+            <th>Resolvido por</th>
+            <th>Classificação</th>
+            <th>Portais</th>
+          </tr>
+        </thead>
+
+        <tbody id="tableBody"></tbody>
+      </table>
+    </div>
+
+  </section>
+
+  <script>
+    let rawItems = [];
+    let charts = {};
+    let isLoading = false;
+
+    /*
+     * CONFIGURAÇÃO DA ORIGEM DOS DADOS
+     *
+     * Site:
+     * https://tjdf.sharepoint.com/sites/NUMAD
+     *
+     * Biblioteca:
+     * Documentos Compartilhados
+     *
+     * Pasta:
+     * DashboardSOC
+     *
+     * Arquivo:
+     * soc_data.json
+     */
+
+    const SHAREPOINT_JSON_URL =
+      "https://tjdf.sharepoint.com/sites/NUMAD/_api/web/GetFileByServerRelativePath(decodedUrl='/sites/NUMAD/Documentos Compartilhados/DashboardSOC/soc_data.json')/$value";
+
+
+    // =========================================================
+    // FUNÇÕES AUXILIARES
+    // =========================================================
+
+    function isClosed(st) {
+      const s = String(st || '').toLowerCase().trim();
+
+      return (
+        s === 'fechado' ||
+        s === 'closed' ||
+        s === 'resolved'
+      );
+    }
+
+
+    function parseDate(val) {
+      if (!val) return null;
+
+      const d = new Date(val);
+
+      return isNaN(d.getTime()) ? null : d;
+    }
+
+
+    function formatDate(val) {
+      const d = parseDate(val);
+
+      if (!d) return '--';
+
+      return d.toLocaleString('pt-BR', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit'
+      });
+    }
+
+
+    function formatDuration(mins) {
+      if (mins === null || isNaN(mins)) return '--';
+
+      if (mins < 60) {
+        return `${mins.toFixed(1)} min`;
+      }
+
+      return `${(mins / 60).toFixed(1)} h`;
+    }
+
+
+    /*
+     * Escapa conteúdo dinâmico antes de inseri-lo no HTML.
+     * Isso evita que valores do JSON sejam interpretados como HTML.
+     */
+
+    function escapeHtml(value) {
+      return String(value ?? '').replace(/[&<>"']/g, char => ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;'
+      })[char]);
+    }
+
+
+    /*
+     * Aceita somente URLs HTTP e HTTPS.
+     * Impede a utilização de javascript: e outros esquemas.
+     */
+
+    function safeExternalUrl(value) {
+      if (!value) return '';
+
+      try {
+        const url = new URL(String(value));
+
+        if (
+          url.protocol !== 'https:' &&
+          url.protocol !== 'http:'
+        ) {
+          return '';
+        }
+
+        return escapeHtml(url.href);
+
+      } catch (error) {
+        return '';
+      }
+    }
+
+
+    // =========================================================
+    // NORMALIZAÇÃO DOS DADOS
+    // =========================================================
+
+    function normalizeItem(row) {
+      row = row && typeof row === 'object' ? row : {};
+
+      return {
+        IncidentID: String(
+          row.IncidentID || row.Title || ''
+        ),
+
+        Title: String(
+          row.Titulo ||
+          row.Title_x0020_Alert ||
+          row.Title ||
+          ''
+        ),
+
+        Severity: String(
+          row.Severity || 'Informational'
+        ),
+
+        Status: String(
+          row.Status || 'New'
+        ),
+
+        CreateTime:
+          row.CreateTime ||
+          row.Created ||
+          null,
+
+        AcknowledgeTime:
+          row.AcknowledgeTime || null,
+
+        ResolucaoTime:
+          row.ResolucaoTime || null,
+
+        ReconhecidoPor: String(
+          row.Acknowledge ||
+          row.ReconhecidoPor ||
+          ''
+        ),
+
+        AnalistaResolucao: String(
+          row.AnalistaResolucao ||
+          row.ResolvidoPor ||
+          ''
+        ),
+
+        Classificacao: String(
+          row.Classificacao ||
+          'Não classificado'
+        ),
+		
+		DefenderURL: String(
+		  row.DefenderURL || row.URL || ''
+		),
+
+		SentinelURL: String(
+		  row.SentinelURL || ''
+		).trim() === '- - -'
+		  ? ''
+		  : String(row.SentinelURL || '')
+      };
+    }
+
+DefenderURL: String(
+  row.DefenderURL || row.URL || ''
+),
+
+SentinelURL: String(
+  row.SentinelURL || ''
+).trim() === '- - -'
+  ? ''
+  : String(row.SentinelURL || '')
+
+    // =========================================================
+    // CARREGAMENTO DO JSON NO SHAREPOINT
+    // =========================================================
+
+    async function loadData() {
+
+      if (isLoading) return;
+
+      isLoading = true;
+
+      const status = document.getElementById('lastUpdate');
+      const refreshButton = document.getElementById('refreshButton');
+
+      refreshButton.disabled = true;
+
+      try {
+
+        status.textContent = '• Atualizando dados...';
+
+        const response = await fetch(SHAREPOINT_JSON_URL, {
+          method: 'GET',
+
+          /*
+           * Utiliza a sessão autenticada do Microsoft 365.
+           */
+          credentials: 'include',
+
+          /*
+           * Evita reutilização de resposta armazenada em cache.
+           */
+          cache: 'no-store',
+
+          headers: {
+            'Accept': 'application/json'
+          }
+        });
+
+
+        // Verifica o código HTTP retornado pelo SharePoint.
+
+        if (!response.ok) {
+
+          let detail = '';
+
+          try {
+            detail = (await response.text()).slice(0, 250);
+          } catch (_) {}
+
+          throw new Error(
+            `SharePoint HTTP ${response.status} (${response.statusText}). ${detail}`
+          );
+        }
+
+
+        // Obtém o conteúdo retornado pelo SharePoint.
+
+        const responseText = await response.text();
+
+        let data;
+
+        try {
+
+          data = JSON.parse(responseText);
+
+        } catch (error) {
+
+          throw new Error(
+            'O SharePoint respondeu, mas o conteúdo recebido não é um JSON válido. Verifique o caminho do arquivo e a resposta da API.'
+          );
+        }
+
+
+        /*
+         * Aceita diferentes estruturas de retorno:
+         *
+         * 1. Array direto
+         * 2. { value: [...] }
+         * 3. { results: [...] }
+         * 4. { d: { results: [...] } }
+         */
+
+        let list;
+
+        if (Array.isArray(data)) {
+
+          list = data;
+
+        } else if (Array.isArray(data.value)) {
+
+          list = data.value;
+
+        } else if (Array.isArray(data.results)) {
+
+          list = data.results;
+
+        } else if (Array.isArray(data.d?.results)) {
+
+          list = data.d.results;
+
+        } else {
+
+          throw new Error(
+            'Formato do JSON não reconhecido. Era esperado um array de incidentes.'
+          );
+        }
+
+
+        // Normaliza os incidentes.
+
+        rawItems = list.map(normalizeItem);
+
+
+        // Atualiza filtros e componentes visuais.
+
+        populateFilters();
+
+        render();
+
+
+        // Atualiza o indicador de última atualização.
+
+        status.textContent =
+          '• Atualizado às ' +
+          new Date().toLocaleTimeString('pt-BR') +
+          ` (${rawItems.length} incidentes)`;
+
+
+      } catch (error) {
+
+        console.error(
+          'Erro ao carregar dados do SOC:',
+          error
+        );
+
+        let message = error.message || 'Erro desconhecido';
+
+        if (error instanceof TypeError) {
+
+          message =
+            'Falha de conexão. Verifique CORS, autenticação e possíveis bloqueios do sandbox do SharePoint (about:srcdoc).';
+        }
+
+        status.textContent =
+          '• Erro ao carregar dados: ' + message;
+
+      } finally {
+
+        isLoading = false;
+        refreshButton.disabled = false;
+
+      }
+    }
+
+
+    // =========================================================
+    // PREENCHIMENTO DOS FILTROS
+    // =========================================================
+
+    function populateFilters() {
+
+      const fill = (id, values, prefix) => {
+
+        const el = document.getElementById(id);
+
+        const current = el.value;
+
+        const uniqueValues = [
+          ...new Set(
+            values
+              .filter(value =>
+                value !== null &&
+                value !== undefined &&
+                String(value).trim() !== ''
+              )
+              .map(value => String(value))
+          )
+        ].sort((a, b) =>
+          a.localeCompare(b, 'pt-BR')
+        );
+
+
+        el.innerHTML =
+          `<option value="">${escapeHtml(prefix)}: Todos</option>` +
+
+          uniqueValues.map(value =>
+            `<option value="${escapeHtml(value)}">${escapeHtml(value)}</option>`
+          ).join('');
+
+
+        // Preserva o filtro selecionado quando ainda existir.
+
+        el.value = uniqueValues.includes(current)
+          ? current
+          : '';
+      };
+
+
+      fill(
+        'filterSev',
+        rawItems.map(i => i.Severity),
+        'Severidade'
+      );
+
+      fill(
+        'filterStatus',
+        rawItems.map(i => i.Status),
+        'Status'
+      );
+
+      fill(
+        'filterClass',
+        rawItems.map(i => i.Classificacao),
+        'Classificação'
+      );
+
+      fill(
+        'filterAnalyst',
+        rawItems.map(i => i.AnalistaResolucao),
+        'Analista'
+      );
+    }
+
+
+    // =========================================================
+    // FILTRAGEM E ATUALIZAÇÃO DO DASHBOARD
+    // =========================================================
+
+    function render() {
+
+      const fSev =
+        document.getElementById('filterSev').value;
+
+      const fSt =
+        document.getElementById('filterStatus').value;
+
+      const fCl =
+        document.getElementById('filterClass').value;
+
+      const fAn =
+        document.getElementById('filterAnalyst').value;
+
+      const q =
+        document.getElementById('searchInput').value
+          .toLowerCase()
+          .trim();
+
+
+      const items = rawItems.filter(i =>
+
+        (!fSev || i.Severity === fSev) &&
+
+        (!fSt || i.Status === fSt) &&
+
+        (!fCl || i.Classificacao === fCl) &&
+
+        (!fAn || i.AnalistaResolucao === fAn) &&
+
+        (
+          !q ||
+          `${i.IncidentID} ${i.Title} ${i.AnalistaResolucao} ${i.ReconhecidoPor}`
+            .toLowerCase()
+            .includes(q)
+        )
+
+      );
+
+
+      // =======================================================
+      // KPIs
+      // =======================================================
+
+      const openItems = items.filter(
+        i => !isClosed(i.Status)
+      );
+
+      const noAckItems = openItems.filter(
+        i => !i.AcknowledgeTime
+      );
+
+
+      // MTTA
+
+      const mttaList = items.map(i => {
+
+        const c = parseDate(i.CreateTime);
+        const a = parseDate(i.AcknowledgeTime);
+
+        return (
+          c && a && a >= c
+        )
+          ? (a - c) / 60000
+          : null;
+
+      }).filter(v => v !== null);
+
+
+      // MTTR
+
+      const mttrList = items
+        .filter(i => isClosed(i.Status))
+        .map(i => {
+
+          const c = parseDate(i.CreateTime);
+          const r = parseDate(i.ResolucaoTime);
+
+          return (
+            c && r && r >= c
+          )
+            ? (r - c) / 60000
+            : null;
+
+        }).filter(v => v !== null);
+
+
+      // True Positive / False Positive / Benign
+
+      const tpCount = items.filter(
+        i => i.Classificacao.toLowerCase().includes('true positive')
+      ).length;
+
+      const fpCount = items.filter(
+        i => i.Classificacao.toLowerCase().includes('false positive')
+      ).length;
+
+      const bpCount = items.filter(
+        i => i.Classificacao.toLowerCase().includes('benign')
+      ).length;
+
+      const classifiedTotal =
+        tpCount + fpCount + bpCount;
+
+
+      // Atualização dos indicadores.
+
+      document.getElementById('kpiOpen').textContent =
+        openItems.length;
+
+      document.getElementById('kpiTotalSub').textContent =
+        `de ${items.length} incidentes filtrados`;
+
+      document.getElementById('kpiNoAck').textContent =
+        noAckItems.length;
+
+      document.getElementById('kpiMtta').textContent =
+        formatDuration(
+          mttaList.length
+            ? mttaList.reduce((a, b) => a + b, 0) / mttaList.length
+            : null
+        );
+
+      document.getElementById('kpiMttr').textContent =
+        formatDuration(
+          mttrList.length
+            ? mttrList.reduce((a, b) => a + b, 0) / mttrList.length
+            : null
+        );
+
+      document.getElementById('kpiTp').textContent =
+        classifiedTotal
+          ? ((tpCount / classifiedTotal) * 100).toFixed(1) + '%'
+          : '0%';
+
+      document.getElementById('kpiTpSub').textContent =
+        `${tpCount} incidente(s) real(is)`;
+
+      document.getElementById('kpiFp').textContent =
+        classifiedTotal
+          ? ((fpCount / classifiedTotal) * 100).toFixed(1) + '%'
+          : '0%';
+
+      document.getElementById('kpiFpSub').textContent =
+        `${fpCount} falso(s) positivo(s)`;
+
+
+      // Atualização dos gráficos e tabela.
+
+      renderCharts(items);
+
+      renderTable(items);
+    }
+
+
+    // =========================================================
+    // GRÁFICOS
+    // =========================================================
+
+    function renderCharts(items) {
+
+      // -------------------------------------------------------
+      // Alertas por severidade e status
+      // -------------------------------------------------------
+
+      const severities = [
+        'High',
+        'Medium',
+        'Low',
+        'Informational'
+      ];
+
+      const openBySev = severities.map(s =>
+        items.filter(
+          i => i.Severity === s && !isClosed(i.Status)
+        ).length
+      );
+
+      const closedBySev = severities.map(s =>
+        items.filter(
+          i => i.Severity === s && isClosed(i.Status)
+        ).length
+      );
+
+
+      if (charts.sev) {
+        charts.sev.destroy();
+      }
+
+      charts.sev = new Chart(
+        document.getElementById('chartSeverity'),
+        {
+          type: 'bar',
+
+          data: {
+            labels: severities,
+
+            datasets: [
+              {
+                label: 'Abertos',
+                data: openBySev,
+                backgroundColor: '#EF4444',
+                borderRadius: 4
+              },
+              {
+                label: 'Fechados',
+                data: closedBySev,
+                backgroundColor: '#38BDF8',
+                borderRadius: 4
+              }
+            ]
+          },
+
+          options: {
+            indexAxis: 'y',
+            responsive: true,
+            maintainAspectRatio: false,
+
+            scales: {
+              x: {
+                stacked: true,
+                ticks: {
+                  color: '#94A3B8'
+                },
+                grid: {
+                  color: '#1F2937'
+                }
+              },
+
+              y: {
+                stacked: true,
+                ticks: {
+                  color: '#E2E8F0'
+                },
+                grid: {
+                  display: false
+                }
+              }
+            },
+
+            plugins: {
+              legend: {
+                labels: {
+                  color: '#CBD5E1'
+                }
+              }
+            }
+          }
+        }
+      );
+
+
+      // -------------------------------------------------------
+      // Evolução diária
+      // -------------------------------------------------------
+
+      const byDay = {};
+
+      items.forEach(i => {
+
+        const d = parseDate(i.CreateTime);
+
+        if (!d) return;
+
+        const key = d.toISOString().slice(0, 10);
+
+        if (!byDay[key]) {
+          byDay[key] = {
+            created: 0,
+            closed: 0
+          };
+        }
+
+        byDay[key].created++;
+
+        if (isClosed(i.Status)) {
+          byDay[key].closed++;
+        }
+      });
+
+
+      const days = Object.keys(byDay)
+        .sort()
+        .slice(-14);
+
+
+      if (charts.trend) {
+        charts.trend.destroy();
+      }
+
+      charts.trend = new Chart(
+        document.getElementById('chartTrend'),
+        {
+          type: 'bar',
+
+          data: {
+            labels: days.map(
+              d => d.slice(8, 10) + '/' + d.slice(5, 7)
+            ),
+
+            datasets: [
+              {
+                label: 'Criados',
+                data: days.map(d => byDay[d].created),
+                backgroundColor: 'rgba(56, 189, 248, 0.65)',
+                borderRadius: 4
+              },
+
+              {
+                label: 'Fechados',
+                data: days.map(d => byDay[d].closed),
+                type: 'line',
+                borderColor: '#10B981',
+                backgroundColor: '#10B981',
+                tension: 0.3
+              }
+            ]
+          },
+
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+
+            scales: {
+              x: {
+                ticks: {
+                  color: '#94A3B8'
+                },
+                grid: {
+                  display: false
+                }
+              },
+
+              y: {
+                ticks: {
+                  color: '#94A3B8',
+                  precision: 0
+                },
+                grid: {
+                  color: '#1F2937'
+                }
+              }
+            },
+
+            plugins: {
+              legend: {
+                labels: {
+                  color: '#CBD5E1'
+                }
+              }
+            }
+          }
+        }
+      );
+
+
+      // -------------------------------------------------------
+      // Distribuição por classificação
+      // -------------------------------------------------------
+
+      const classMap = {};
+
+      items.forEach(i => {
+
+        const classification =
+          i.Classificacao || 'Não classificado';
+
+        classMap[classification] =
+          (classMap[classification] || 0) + 1;
+      });
+
+
+      const classLabels = Object.keys(classMap);
+
+
+      if (charts.cls) {
+        charts.cls.destroy();
+      }
+
+      charts.cls = new Chart(
+        document.getElementById('chartClass'),
+        {
+          type: 'doughnut',
+
+          data: {
+            labels: classLabels,
+
+            datasets: [
+              {
+                data: classLabels.map(
+                  l => classMap[l]
+                ),
+
+                backgroundColor: [
+                  '#F43F5E',
+                  '#10B981',
+                  '#F59E0B',
+                  '#38BDF8',
+                  '#64748B'
+                ],
+
+                borderWidth: 0
+              }
+            ]
+          },
+
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            cutout: '65%',
+
+            plugins: {
+              legend: {
+                position: 'right',
+
+                labels: {
+                  color: '#CBD5E1',
+                  boxWidth: 12
+                }
+              }
+            }
+          }
+        }
+      );
+
+    }
+
+
+    // =========================================================
+    // TABELA OPERACIONAL
+    // =========================================================
+
+    function renderTable(items) {
+
+      const sorted = [...items].sort(
+        (a, b) =>
+          (parseDate(b.CreateTime) || 0) -
+          (parseDate(a.CreateTime) || 0)
+      );
+
+
+      document.getElementById('tableBody').innerHTML =
+        sorted.map(i => {
+
+          const severity =
+            String(i.Severity || 'Informational');
+
+          const incidentStatus =
+            String(i.Status || 'New');
+
+
+          const sevCls =
+            severity.toLowerCase() === 'high'
+              ? 'sev-high'
+              : severity.toLowerCase() === 'medium'
+                ? 'sev-medium'
+                : 'sev-low';
+
+
+          const stCls =
+            isClosed(incidentStatus)
+              ? 'st-closed'
+              : 'st-open';
+
+
+          // Validação dos links externos.
+
+          const defenderUrl =
+            safeExternalUrl(i.DefenderURL);
+
+          const sentinelUrl =
+            safeExternalUrl(i.SentinelURL);
+
+
+          const links = [
+
+            defenderUrl
+              ? `<a class="link-btn"
+                    href="${defenderUrl}"
+                    target="_blank"
+                    rel="noopener noreferrer">Defender ↗</a>`
+              : '',
+
+            sentinelUrl
+              ? `<a class="link-btn"
+                    href="${sentinelUrl}"
+                    target="_blank"
+                    rel="noopener noreferrer">Sentinel ↗</a>`
+              : ''
+
+          ].join('');
+
+
+          return `
+            <tr>
+
+              <td>
+                <strong>${escapeHtml(i.IncidentID)}</strong>
+              </td>
+
+              <td>
+                ${formatDate(i.CreateTime)}
+              </td>
+
+              <td>
+                <span class="badge ${sevCls}">
+                  ${escapeHtml(severity)}
+                </span>
+              </td>
+
+              <td>
+                <span class="badge ${stCls}">
+                  ${escapeHtml(incidentStatus)}
+                </span>
+              </td>
+
+              <td>
+                ${escapeHtml(i.Title)}
+              </td>
+
+              <td>
+                ${
+                  i.ReconhecidoPor
+                    ? escapeHtml(i.ReconhecidoPor)
+                    : '<span style="color:#64748B">--</span>'
+                }
+              </td>
+
+              <td>
+                ${
+                  i.AnalistaResolucao
+                    ? escapeHtml(i.AnalistaResolucao)
+                    : '<span style="color:#64748B">--</span>'
+                }
+              </td>
+
+              <td>
+                ${escapeHtml(i.Classificacao)}
+              </td>
+
+              <td>
+                ${links || '--'}
+              </td>
+
+            </tr>
+          `;
+
+        }).join('');
+    }
+
+
+    // =========================================================
+    // EVENTOS
+    // =========================================================
+
+    [
+      'filterSev',
+      'filterStatus',
+      'filterClass',
+      'filterAnalyst'
+    ].forEach(id => {
+
+      document
+        .getElementById(id)
+        .addEventListener('change', render);
+
+    });
+
+
+    document
+      .getElementById('searchInput')
+      .addEventListener('input', render);
+
+
+    // =========================================================
+    // INICIALIZAÇÃO
+    // =========================================================
+
+    loadData();
+
+    // Atualiza automaticamente a cada 10 minutos.
+
+    setInterval(
+      loadData,
+      10 * 60 * 1000
+    );
+
+  </script>
+
+</body>
+</html>

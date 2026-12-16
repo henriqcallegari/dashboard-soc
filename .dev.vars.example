@@ -1,0 +1,8 @@
+# Copie para .dev.vars (DESENVOLVIMENTO LOCAL SOMENTE) e preencha com os
+# valores do App Registration do Entra ID. O arquivo .dev.vars está no
+# .gitignore — NUNCA faça commit dele.
+# Em produção, use Cloudflare Secrets (painel ou `wrangler pages secret put`).
+
+TENANT_ID=00000000-0000-0000-0000-000000000000
+CLIENT_ID=00000000-0000-0000-0000-000000000000
+CLIENT_SECRET=trocar-pelo-secret-gerado-no-entra-id

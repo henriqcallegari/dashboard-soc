@@ -1,0 +1,22 @@
+# Dependências e artefatos
+node_modules/
+.wrangler/
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+
+# Variáveis de ambiente / segredos locais (nunca versionar)
+.env
+.env.*
+!.env.example
+
+# Builds e temporários
+dist/
+*.log
+coverage/
+
+# Sistema operacional / editores
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

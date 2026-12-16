@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SOC Command Center — Microsoft Defender</title>
+  <link rel="stylesheet" href="/css/styles.css" />
+  <!-- Chart.js 4.4.1 vendorizado (sem CDN): ver public/vendor/.
+       defer em ambos mantém a ordem de execução script -> module. -->
+  <script defer src="/vendor/chart.umd.min.js"></script>
+</head>
+
+<body>
+
+  <header>
+    <div class="title-group">
+      <h1>CENTRO DE OPERAÇÕES DE SEGURANÇA (SOC) — MICROSOFT DEFENDER</h1>
+      <p>
+        Monitoramento Contínuo de Incidentes, Triagem e SLAs
+        <span class="status-pill" id="lastUpdate" role="status" aria-live="polite">Carregando dados...</span>
+      </p>
+    </div>
+
+    <div class="controls">
+      <select id="filterSev" aria-label="Filtrar por severidade">
+        <option value="">Severidade: Todas</option>
+      </select>
+
+      <select id="filterStatus" aria-label="Filtrar por status">
+        <option value="">Status: Todos</option>
+      </select>
+
+      <select id="filterClass" aria-label="Filtrar por classificação">
+        <option value="">Classificação: Todas</option>
+      </select>
+
+      <select id="filterAnalyst" aria-label="Filtrar por analista">
+        <option value="">Analista: Todos</option>
+      </select>
+
+      <button type="button" id="refreshButton">
+        Atualizar Agora
+      </button>
+    </div>
+  </header>
+
+  <!-- NOVO: erro de API / dados em cache obsoleto (telão) -->
+  <div class="banner banner-error" id="banner" role="alert" hidden>
+    <span id="bannerText"></span>
+    <button type="button" id="bannerRetry">Tentar novamente</button>
+  </div>
+
+  <!-- KPIs -->
+  <section class="kpi-grid">
+
+    <div class="kpi red">
+      <div class="label">Alertas Abertos</div>
+      <div class="value" id="kpiOpen">0</div>
+      <div class="sub" id="kpiTotalSub">de 0 totais</div>
+    </div>
+
+    <div class="kpi amber">
+      <div class="label">Aguardando Ack</div>
+      <div class="value" id="kpiNoAck">0</div>
+      <div class="sub">Sem reação 👍 no Teams</div>
+    </div>
+
+    <div class="kpi">
+      <div class="label">MTTA Médio</div>
+      <div class="value" id="kpiMtta">--</div>
+      <div class="sub">Tempo médio até Ack</div>
+    </div>
+
+    <div class="kpi">
+      <div class="label">MTTR Médio</div>
+      <div class="value" id="kpiMttr">--</div>
+      <div class="sub">Tempo médio até Fechamento</div>
+    </div>
+
+    <div class="kpi red">
+      <div class="label">Taxa True Positive</div>
+      <div class="value" id="kpiTp">0%</div>
+      <div class="sub" id="kpiTpSub">0 incidentes reais</div>
+    </div>
+
+    <div class="kpi green">
+      <div class="label">Taxa False Positive</div>
+      <div class="value" id="kpiFp">0%</div>
+      <div class="sub" id="kpiFpSub">0 falsos positivos</div>
+    </div>
+
+  </section>
+
+  <!-- Gráficos -->
+  <section class="charts-grid">
+
+    <div class="panel">
+      <h2>Alertas por Severidade e Status</h2>
+      <div class="chart-box">
+        <canvas id="chartSeverity"></canvas>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Evolução Diária (Abertos vs. Fechados)</h2>
+      <div class="chart-box">
+        <canvas id="chartTrend"></canvas>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Distribuição por Classificação</h2>
+      <div class="chart-box">
+        <canvas id="chartClass"></canvas>
+      </div>
+    </div>
+
+  </section>
+
+  <!-- Tabela -->
+  <section class="panel">
+
+    <div class="table-header">
+      <h2>Fila Operacional de Incidentes (INC_Defender)</h2>
+
+      <input
+        type="text"
+        id="searchInput"
+        class="search-input"
+        placeholder="Buscar por ID, título ou analista..."
+        aria-label="Buscar por ID, título ou analista"
+      />
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>IncidentID</th>
+            <th>CreateTime</th>
+            <th>Severity</th>
+            <th>Status</th>
+            <th>Título</th>
+            <th>Reconhecido por</th>
+            <th>Resolvido por</th>
+            <th>Classificação</th>
+            <th>Portais</th>
+          </tr>
+        </thead>
+
+        <tbody id="tableBody"></tbody>
+      </table>
+    </div>
+
+  </section>
+
+  <noscript>
+    <p style="padding:16px">Este painel requer JavaScript para carregar os incidentes.</p>
+  </noscript>
+
+  <script type="module" src="/js/app.js"></script>
+
+</body>
+</html>
