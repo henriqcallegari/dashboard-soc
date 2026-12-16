@@ -21,6 +21,7 @@ const ALLOWED_FIELDS = new Set([
   'missingConfig',
   'errorName',
   'path',
+  'contentType',
 ]);
 
 function sanitize(fields = {}) {

@@ -8,6 +8,7 @@
 import {
   getConfig,
   missingConfiguration,
+  normalizeSourceUrl,
 } from '../_lib/config.js';
 import { ErrorCodes } from '../_lib/errors.js';
 import { jsonResponse } from '../_lib/http.js';
@@ -54,7 +55,7 @@ export async function onRequest(context) {
       if (!record && config.dropboxConfigured) {
         // Sem snapshot ainda, mas a origem Dropbox pode estar acessível:
         // a primeira leitura de /api/incidents fará o pull e gravará o KV.
-        const probe = await fetch(config.dropboxFileUrl, {
+        const probe = await fetch(normalizeSourceUrl(config.dropboxFileUrl), {
           method: 'GET',
           headers: { Accept: 'application/json' },
           redirect: 'follow',

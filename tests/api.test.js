@@ -244,8 +244,9 @@ async function withFetchStub(fn, callback) {
 }
 
 function dropboxOkFetch(counter) {
-  return async () => {
+  return async (url) => {
     counter.calls += 1;
+    counter.lastUrl = String(url);
     return new Response(JSON.stringify(sampleIncidents), {
       status: 200,
       headers: {
@@ -281,6 +282,22 @@ test('pull Dropbox: KV vazio busca no link, usa Last-Modified e cacheia 60s', as
     assert.equal(body2.source, 'kv');
     assert.equal(body2.lastUpdated, body1.lastUpdated);
     assert.equal(counter.calls, 1);
+  });
+});
+
+test('pull Dropbox: link com dl=0 (preview) é normalizado para dl=1', async () => {
+  const kv = createFakeKv();
+  const env = fakeEnv(kv, {
+    DROPBOX_FILE_URL:
+      'https://www.dropbox.com/scl/fi/abc123/soc_data.json?rlkey=xyz&dl=0',
+  });
+  const counter = { calls: 0 };
+
+  await withFetchStub(dropboxOkFetch(counter), async () => {
+    const response = await getIncidents(env);
+    assert.equal(response.status, 200);
+    assert.match(counter.lastUrl, /dl=1/);
+    assert.doesNotMatch(counter.lastUrl, /dl=0/);
   });
 });
 

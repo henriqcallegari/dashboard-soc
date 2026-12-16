@@ -12,7 +12,11 @@
 // além de SYNC_STALE_AFTER_MINUTES, ou quando o pull falhou e servimos
 // o snapshot anterior (com `warningCode`, nunca silenciosamente).
 
-import { getConfig, requireKvBinding } from '../_lib/config.js';
+import {
+  getConfig,
+  normalizeSourceUrl,
+  requireKvBinding,
+} from '../_lib/config.js';
 import { AppError, ErrorCodes } from '../_lib/errors.js';
 import { errorResponse, jsonResponse } from '../_lib/http.js';
 import { logError, logInfo, logWarn } from '../_lib/logger.js';
@@ -70,6 +74,9 @@ async function pullFromSource(url, timeoutMs) {
     payload = JSON.parse(text);
     if (typeof payload === 'string') payload = JSON.parse(payload);
   } catch {
+    logWarn('incidents_pull_invalid_json', {
+      contentType: response.headers.get('content-type') ?? undefined,
+    });
     throw new AppError(
       ErrorCodes.DROPBOX_FETCH_FAILED,
       'O arquivo de incidentes não é um JSON válido.',
@@ -124,7 +131,7 @@ export async function onRequest(context) {
     if (config.dropboxConfigured && (!cacheFresh || forceRefresh)) {
       try {
         const pulled = await pullFromSource(
-          config.dropboxFileUrl,
+          normalizeSourceUrl(config.dropboxFileUrl),
           config.requestTimeoutMs,
         );
         record = await store.putIncidents(pulled.data, {

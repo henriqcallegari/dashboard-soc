@@ -40,6 +40,24 @@ export function isValidSourceUrl(raw) {
   }
 }
 
+/**
+ * Normaliza links do Dropbox para download direto (dl=1). O link copiado
+ * da interface vem com dl=0 (preview HTML); sem isso o fetch recebe HTML
+ * em vez do arquivo. Outros provedores passam intactos.
+ */
+export function normalizeSourceUrl(raw) {
+  const text = String(raw ?? '').trim();
+  try {
+    const url = new URL(text);
+    if (url.hostname.endsWith('dropbox.com')) {
+      url.searchParams.set('dl', '1');
+    }
+    return url.href;
+  } catch {
+    return text;
+  }
+}
+
 /** Nomes do que está faltando (nunca valores) — seguro para log/health. */
 export function missingConfiguration(env = {}) {
   const missing = [];
