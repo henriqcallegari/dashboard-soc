@@ -225,3 +225,124 @@ test('health deep sem nenhum sync: degraded com DATA_NOT_SYNCED', async () => {
   assert.equal(body.checks.storage.hasData, false);
   assert.equal(body.checks.storage.code, 'DATA_NOT_SYNCED');
 });
+
+// ---------------- Pull via Dropbox (DROPBOX_FILE_URL) ---------------------
+
+const DROPBOX_URL =
+  'https://www.dropbox.com/scl/fi/abc123/soc_data.json?rlkey=xyz&dl=1';
+const DROPBOX_LM = 'Wed, 16 Dec 2026 10:00:00 GMT';
+
+async function withFetchStub(fn, callback) {
+  const original = globalThis.fetch;
+  globalThis.fetch = fn;
+  try {
+    return await callback();
+  } finally {
+    if (original) globalThis.fetch = original;
+    else delete globalThis.fetch;
+  }
+}
+
+function dropboxOkFetch(counter) {
+  return async () => {
+    counter.calls += 1;
+    return new Response(JSON.stringify(sampleIncidents), {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/json',
+        'Last-Modified': DROPBOX_LM,
+      },
+    });
+  };
+}
+
+function getIncidents(env, url = 'http://localhost/api/incidents') {
+  return incidentsHandler({ request: new Request(url), env });
+}
+
+test('pull Dropbox: KV vazio busca no link, usa Last-Modified e cacheia 60s', async () => {
+  const kv = createFakeKv();
+  const env = fakeEnv(kv, { DROPBOX_FILE_URL: DROPBOX_URL });
+  const counter = { calls: 0 };
+
+  await withFetchStub(dropboxOkFetch(counter), async () => {
+    const first = await getIncidents(env);
+    assert.equal(first.status, 200);
+    const body1 = await first.json();
+    assert.equal(body1.source, 'dropbox');
+    assert.equal(body1.count, sampleIncidents.length);
+    assert.equal(body1.lastUpdated, '2026-12-16T10:00:00.000Z');
+    assert.equal(body1.stale, false);
+    assert.equal(counter.calls, 1);
+
+    // Segunda leitura dentro de 60s: vem do KV, sem nova ida ao Dropbox.
+    const second = await getIncidents(env);
+    const body2 = await second.json();
+    assert.equal(body2.source, 'kv');
+    assert.equal(body2.lastUpdated, body1.lastUpdated);
+    assert.equal(counter.calls, 1);
+  });
+});
+
+test('pull Dropbox: ?refresh=1 força nova busca mesmo com cache fresco', async () => {
+  const kv = createFakeKv();
+  const env = fakeEnv(kv, { DROPBOX_FILE_URL: DROPBOX_URL });
+  const counter = { calls: 0 };
+
+  await withFetchStub(dropboxOkFetch(counter), async () => {
+    await getIncidents(env);
+    assert.equal(counter.calls, 1);
+    const refreshed = await getIncidents(
+      env,
+      'http://localhost/api/incidents?refresh=1',
+    );
+    assert.equal(refreshed.status, 200);
+    assert.equal((await refreshed.json()).source, 'dropbox');
+    assert.equal(counter.calls, 2);
+  });
+});
+
+test('pull Dropbox falha: sem KV vira 502; com KV serve stale sinalizado', async () => {
+  const kv = createFakeKv();
+  const env = fakeEnv(kv, { DROPBOX_FILE_URL: DROPBOX_URL });
+  const failingFetch = async () => new Response('erro', { status: 500 });
+
+  await withFetchStub(failingFetch, async () => {
+    const response = await getIncidents(env);
+    assert.equal(response.status, 502);
+    assert.equal((await response.json()).error.code, 'DROPBOX_FETCH_FAILED');
+  });
+
+  // Semeia snapshot via sync e envelhece fetchedAt para forçar o pull.
+  await postSync(sampleIncidents, { env: fakeEnv(kv) });
+  const key = [...kv.map.keys()][0];
+  const record = JSON.parse(kv.map.get(key));
+  record.fetchedAt = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+  kv.map.set(key, JSON.stringify(record));
+
+  await withFetchStub(failingFetch, async () => {
+    const response = await getIncidents(env);
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.stale, true);
+    assert.equal(body.warningCode, 'DROPBOX_FETCH_FAILED');
+    assert.equal(body.count, sampleIncidents.length);
+  });
+});
+
+test('health deep via Dropbox: sem KV mas com link acessível não degrada', async () => {
+  const kv = createFakeKv();
+  const env = fakeEnv(kv, { DROPBOX_FILE_URL: DROPBOX_URL });
+  const counter = { calls: 0 };
+
+  await withFetchStub(dropboxOkFetch(counter), async () => {
+    const response = await healthHandler({
+      request: new Request('http://localhost/api/health?deep=1'),
+      env,
+    });
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.checks.storage.viaDropbox, true);
+    assert.equal(body.checks.storage.hasData, false);
+  });
+});

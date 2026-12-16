@@ -21,6 +21,8 @@ export class AppError extends Error {
 export const ErrorCodes = Object.freeze({
   CONFIGURATION_ERROR: 'CONFIGURATION_ERROR',
   DATA_NOT_SYNCED: 'DATA_NOT_SYNCED',
+  DROPBOX_FETCH_FAILED: 'DROPBOX_FETCH_FAILED',
+  REQUEST_TIMEOUT: 'REQUEST_TIMEOUT',
   UNAUTHORIZED: 'UNAUTHORIZED',
   INVALID_JSON: 'INVALID_JSON',
   INVALID_JSON_SHAPE: 'INVALID_JSON_SHAPE',
@@ -34,7 +36,11 @@ export const publicErrorMessage = Object.freeze({
   [ErrorCodes.CONFIGURATION_ERROR]:
     'Serviço temporariamente indisponível: configuração incompleta no servidor.',
   [ErrorCodes.DATA_NOT_SYNCED]:
-    'Nenhum dado sincronizado ainda. Verifique se o agente de sincronização (soc-sync-agent.ps1) executou o envio para /api/sync.',
+    'Nenhum dado sincronizado ainda. Verifique a sincronização (agente no PC do SOC ou arquivo no Dropbox).',
+  [ErrorCodes.DROPBOX_FETCH_FAILED]:
+    'Falha ao buscar o arquivo de incidentes no Dropbox. Verifique o link compartilhado.',
+  [ErrorCodes.REQUEST_TIMEOUT]:
+    'Tempo esgotado ao buscar o arquivo de incidentes.',
   [ErrorCodes.UNAUTHORIZED]: 'Não autorizado.',
   [ErrorCodes.INVALID_JSON]: 'O corpo da requisição não é um JSON válido.',
   [ErrorCodes.INVALID_JSON_SHAPE]:

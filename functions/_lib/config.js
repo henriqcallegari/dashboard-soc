@@ -21,10 +21,36 @@ function parseIntInRange(raw, fallback, min, max) {
   return Math.min(max, Math.max(min, n));
 }
 
+/**
+ * URL de origem somente é aceita se https válida (http só em localhost,
+ * para teste local). O link do Dropbox é uma URL-capability: tratada como
+ * segredo (Cloudflare Secret), nunca versionada.
+ */
+export function isValidSourceUrl(raw) {
+  if (!raw) return false;
+  try {
+    const url = new URL(String(raw).trim());
+    if (url.protocol === 'https:') return true;
+    return (
+      url.protocol === 'http:' &&
+      (url.hostname === 'localhost' || url.hostname === '127.0.0.1')
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** Nomes do que está faltando (nunca valores) — seguro para log/health. */
 export function missingConfiguration(env = {}) {
   const missing = [];
-  if (!String(env.SYNC_SECRET ?? '').trim()) missing.push('SYNC_SECRET');
+  // Sem SYNC_SECRET (push do agente/PA) e sem DROPBOX_FILE_URL (pull),
+  // nenhum caminho de entrada de dados está configurado.
+  if (
+    !String(env.SYNC_SECRET ?? '').trim() &&
+    !isValidSourceUrl(env.DROPBOX_FILE_URL)
+  ) {
+    missing.push('SYNC_SECRET');
+  }
   if (!env[KV_BINDING_NAME]) missing.push(KV_BINDING_NAME);
   return missing;
 }
@@ -32,6 +58,9 @@ export function missingConfiguration(env = {}) {
 export function getConfig(env = {}) {
   return {
     syncSecret: String(env.SYNC_SECRET ?? ''),
+    dropboxFileUrl: String(env.DROPBOX_FILE_URL ?? '').trim(),
+    dropboxConfigured: isValidSourceUrl(env.DROPBOX_FILE_URL),
+    requestTimeoutMs: parseIntInRange(env.REQUEST_TIMEOUT_MS, 15_000, 1000, 60_000),
     hasKvBinding: Boolean(env[KV_BINDING_NAME]),
     staleAfterMs:
       parseIntInRange(env.SYNC_STALE_AFTER_MINUTES, 1440, 0, 100_800) * 60_000,

@@ -58,9 +58,20 @@ export function createIncidentsStore({ kv, nowFn = () => new Date() } = {}) {
         if (Number.isNaN(updatedAtDate.getTime())) {
           throw new Error('updatedAt inválido');
         }
+        // fetchedAt = quando o registro foi gravado no KV (sync push ou
+        // pull do Dropbox); registros antigos não têm o campo.
+        const fetchedAtDate = record.fetchedAt
+          ? new Date(record.fetchedAt)
+          : updatedAtDate;
         return {
           updatedAt: updatedAtDate.toISOString(),
           updatedAtDate,
+          fetchedAt: Number.isNaN(fetchedAtDate.getTime())
+            ? updatedAtDate.toISOString()
+            : fetchedAtDate.toISOString(),
+          fetchedAtDate: Number.isNaN(fetchedAtDate.getTime())
+            ? updatedAtDate
+            : fetchedAtDate,
           count: data.length,
           data,
         };
@@ -74,12 +85,22 @@ export function createIncidentsStore({ kv, nowFn = () => new Date() } = {}) {
       }
     },
 
-    /** Grava o array validado com o instante atual. Retorna o registro. */
-    async putIncidents(data) {
-      const updatedAt = nowFn().toISOString();
-      const record = { updatedAt, count: data.length, data };
+    /**
+     * Grava o array validado. `updatedAtDate` permite usar o instante real
+     * do arquivo de origem (ex.: Last-Modified do Dropbox) em vez do
+     * instante da leitura; fetchedAt é sempre o instante da gravação.
+     */
+    async putIncidents(data, { updatedAtDate } = {}) {
+      const fetchedDate = nowFn();
+      const updatedDate = updatedAtDate ? new Date(updatedAtDate) : fetchedDate;
+      const record = {
+        updatedAt: updatedDate.toISOString(),
+        fetchedAt: fetchedDate.toISOString(),
+        count: data.length,
+        data,
+      };
       await kv.put(INCIDENTS_KEY, JSON.stringify(record));
-      return { ...record, updatedAtDate: new Date(updatedAt) };
+      return { ...record, updatedAtDate: updatedDate, fetchedAtDate: fetchedDate };
     },
   };
 }

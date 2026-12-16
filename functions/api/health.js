@@ -51,7 +51,26 @@ export async function onRequest(context) {
       checks.storage.hasData = Boolean(record);
       checks.storage.updatedAt = record ? record.updatedAt : null;
       checks.storage.ok = Boolean(record);
-      if (!record) {
+      if (!record && config.dropboxConfigured) {
+        // Sem snapshot ainda, mas a origem Dropbox pode estar acessível:
+        // a primeira leitura de /api/incidents fará o pull e gravará o KV.
+        const probe = await fetch(config.dropboxFileUrl, {
+          method: 'GET',
+          headers: { Accept: 'application/json' },
+          redirect: 'follow',
+        });
+        checks.storage.ok = probe.ok;
+        checks.storage.viaDropbox = probe.ok;
+        try {
+          await probe.body?.cancel?.();
+        } catch {
+          /* ignore */
+        }
+        if (!probe.ok) {
+          ok = false;
+          checks.storage.code = ErrorCodes.DROPBOX_FETCH_FAILED;
+        }
+      } else if (!record) {
         ok = false;
         checks.storage.code = ErrorCodes.DATA_NOT_SYNCED;
       }

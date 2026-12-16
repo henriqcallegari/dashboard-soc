@@ -1,4 +1,4 @@
-# SOC Command Center — Cloudflare Pages + Sync (PC do SOC) + KV
+# SOC Command Center — Cloudflare Pages + Dropbox/Power Automate + KV
 
 Dashboard operacional do SOC servido em subdomínio próprio
 (`https://soc.seudominio.com.br`), protegido pelo Cloudflare Access.
@@ -7,7 +7,7 @@ Dashboard operacional do SOC servido em subdomínio próprio
 Fluxo existente do Power Automate
   └─ gera soc_data.json no SharePoint (Documentos Compartilhados/DashboardSOC)
        │
-       ▼  (agente no PC do SOC, Etapa A — lê o arquivo e envia a cada 10 min)
+       ▼  (fluxo de sync Etapa A atualiza o Dropbox; Worker baixa via link dl=1)
 POST /api/sync  (header X-Sync-Secret)
   └─ Cloudflare Pages Functions valida e grava no Cloudflare KV
        └─ GET /api/incidents lê o KV
@@ -65,15 +65,16 @@ soc-dashboard/
 
 | Nome | Tipo | Onde fica | Descrição |
 |---|---|---|---|
-| `SYNC_SECRET` | **Secret** | Cloudflare Secret **e** `.dev.vars`/ambiente no PC do SOC (ou cabeçalho no PA) | Segredo compartilhado do sync (64 caracteres aleatórios) |
+| `SYNC_SECRET` | **Secret** | Cloudflare Secret **e** `.dev.vars`/ambiente no PC do SOC (ou cabeçalho no PA) | Segredo compartilhado do sync push (64 caracteres aleatórios) |
+| `DROPBOX_FILE_URL` | **Secret** | Cloudflare Secret (terminal, nunca versionado) | Link compartilhado do Dropbox com `dl=1` para o Worker baixar o JSON (pull) |
 | `INCIDENTS_KV` | binding | `wrangler.toml` `[[kv_namespaces]]` | Namespace KV que guarda o snapshot dos incidentes |
 | `SYNC_STALE_AFTER_MINUTES` | variável | `wrangler.toml` | Idade máxima do último sync antes de `stale:true` (padrão `1440` = 24h; `0` = nunca) |
 | `APP_VERSION` | variável | `wrangler.toml` | Versão exibida no health |
 
-⚠️ Nunca coloque `SYNC_SECRET` no HTML/JS do dashboard, em arquivo
-versionado ou em log. Em produção ele vive somente no Secret da Cloudflare
-e no PC do SOC (`.dev.vars` local ou variável `SOC_SYNC_SECRET`) ou no
-cabeçalho da ação HTTP do fluxo. Localmente, somente em `.dev.vars`
+⚠️ Nunca coloque `SYNC_SECRET` (nem o link do Dropbox, que é uma URL-capability)
+no HTML/JS do dashboard, em arquivo versionado ou em log. Em produção eles
+vivem somente nos Secrets da Cloudflare (além do `.dev.vars` local no PC do
+SOC ou do cabeçalho no fluxo, conforme o modo). Localmente, somente em `.dev.vars`
 (já está no `.gitignore`).
 
 ## 3. Desenvolvimento local
@@ -83,7 +84,7 @@ Pré-requisitos: Node.js ≥ 20.
 ```powershell
 npm install
 Copy-Item .dev.vars.example .dev.vars   # SYNC_SECRET de teste local
-npm test                                # 26 testes (sem rede)
+npm test                                # 30 testes (sem rede)
 npm run check                           # sintaxe de todos os JS
 npm run dev                             # http://127.0.0.1:8788 (KV simulado)
 ```
@@ -106,13 +107,49 @@ curl.exe "http://127.0.0.1:8788/api/health?deep=1"
 
 ## 4. Etapa A — Sincronização dos dados
 
-O fluxo que gera o `soc_data.json` **não precisa mudar**. Duas opções
-alimentam o mesmo `POST /api/sync` com o mesmo `SYNC_SECRET`:
+O fluxo que gera o `soc_data.json` **não precisa mudar**. Três opções
+mantêm o dashboard alimentado, por ordem de preferência neste ambiente:
 
-- **Sem licença Premium (recomendada neste ambiente):** agente no PC do SOC
-  — seção seguinte, script `scripts/soc-sync-agent.ps1`.
+- **Dropbox via Power Automate Standard (recomendada):** o fluxo de sync
+  (Recurrence + SharePoint → Dropbox) atualiza um arquivo no Dropbox e o
+  Worker o baixa por link compartilhado (`dl=1`), com cache de 60s no KV.
+  Sem Premium, sem PowerShell no PC do SOC.
+- **Agente no PC do SOC:** `scripts/soc-sync-agent.ps1` (PnP) — só se o
+  operador puder executá-lo numa máquina com PowerShell.
 - **Com licença Premium:** fluxo agendado no Power Automate com a ação HTTP
-  padrão — passos abaixo.
+  padrão enviando ao `POST /api/sync`.
+
+### Opção recomendada — Dropbox (conector Standard, sem Premium)
+
+O conector **Dropbox** do Power Automate é *Standard* (documentação oficial)
+e tem ações *Create file*/*Update file*. O fluxo que você já montou
+(Recurrence → *Get file content* do SharePoint) só troca a última ação:
+
+1. **No Dropbox** (conta que será conectada no fluxo): crie a pasta
+   `SOCDashboard` e envie um `soc_data.json` inicial (pode ser uma cópia
+   atual do arquivo do SharePoint, só para existir o arquivo).
+2. **Compartilhe o arquivo:** Share → *Anyone with the link* (somente
+   leitura) → Copy link. Troque o final `dl=0` por `dl=1` — esse é o valor
+   de `DROPBOX_FILE_URL`. ⚠️ Quem tiver o link lê o JSON: trate-o como
+   segredo, não o versione nem compartilhe; revogue/recria se vazar. Os
+   dados ficam na conta Dropbox conectada — decisão de governança a registrar.
+3. **No fluxo de sync:** apague a ação HTTP e adicione **Dropbox → Update
+   file** selecionando `/SOCDashboard/soc_data.json`; em *File Content*,
+   o dynamic content da etapa do SharePoint (conteúdo binário do arquivo).
+   Salve e rode **Test** — o arquivo no Dropbox deve ser atualizado.
+4. **Cadastre o link na Cloudflare** (no seu terminal, interativamente —
+   o valor não passa por chat nem pelo git):
+
+   ```powershell
+   npx wrangler pages secret put DROPBOX_FILE_URL --project-name soc-dashboard
+   # cola o link com dl=1 quando solicitado
+   npm run deploy
+   ```
+
+5. Abra o dashboard: na primeira leitura o Worker baixa do Dropbox
+   (`source:"dropbox"`, `lastUpdated` = horário do arquivo no Dropbox),
+   grava o snapshot no KV e passa a servir do KV por 60s entre buscas.
+   O botão “Atualizar Agora” (`?refresh=1`) força nova busca.
 
 ### Opção com Premium — fluxo do Power Automate
 
@@ -157,7 +194,7 @@ alimentam o mesmo `POST /api/sync` com o mesmo `SYNC_SECRET`:
 > agendado é preferido porque desacopla o dashboard de quem mantém o
 > fluxo original e mantém o `lastUpdated` sempre corrente.
 
-### Opção sem Premium (recomendada) — agente no PC do SOC
+### Opção sem Premium — agente no PC do SOC
 
 Sem licença Premium (e sem depender da TI para um app registration), o
 próprio **PC do SOC** faz o papel do fluxo: `scripts/soc-sync-agent.ps1`
@@ -322,6 +359,7 @@ Troubleshooting por código:
 | `401 UNAUTHORIZED` no sync | Segredo divergente entre agente/fluxo e Cloudflare | Reaplicar o mesmo valor nos dois lugares e testar de novo |
 | `400 INVALID_JSON_SHAPE` | Conteúdo enviado não é o array de incidentes | Conferir o caminho/conteúdo baixado do SharePoint |
 | `stale:true` no painel | Sem sync há mais de `SYNC_STALE_AFTER_MINUTES` (24h) | Verificar se o agente está rodando; token expirado pede `-Setup` de novo |
+| `DROPBOX_FETCH_FAILED` (502) | Link do Dropbox inválido/expirado ou arquivo removido | Recriar o link (`dl=1`) e atualizar o secret `DROPBOX_FILE_URL` + redeploy |
 | `CONFIGURATION_ERROR` | `SYNC_SECRET` ou binding KV ausentes | Etapa B.1/B.2 (id do KV no `wrangler.toml` + secret) |
 | Dashboard pede login a cada acesso | Sessão do Access curta/expirada | Ajustar a duração da sessão da política (respeitando a política interna) |
 
@@ -363,20 +401,22 @@ Troubleshooting por código:
 
 ## 10. Testes
 
-`npm test` — 26 testes (`node:test`, sem rede, KV fake em memória):
+`npm test` — 30 testes (`node:test`, sem rede, KV fake em memória):
 
 | Área | Cobertura |
 |---|---|
 | Sync | `tests/api.test.js` — gravação no KV, segredo ausente/errado (401), JSON inválido, forma inválida, envelope `{data}`, JSON duplamente codificado, limite de 1 MB |
+| Pull Dropbox | idem — busca no link com `Last-Modified`, cache de 60s no KV, `?refresh=1` forçado, falha com fallback `stale` sinalizado, health deep via Dropbox |
 | Incidents/health | idem — envelope com campos originais, `DATA_NOT_SYNCED`, `stale` por idade, health raso/deep sem vazar segredo/dados, 405 nos métodos errados |
 | Store | `tests/store.test.js` — validação de payload (3 formas aceitas), descarte de itens inválidos, registro corrompido |
 | Frontend | `tests/frontend.test.js` — normalização, KPIs, filtros, links inválidos/anti-XSS, agrupamentos |
 
 ## 11. Pendências (ações suas, não automatizáveis)
 
-- [ ] **Sync (uma das duas):** agente `soc-sync-agent.ps1` no PC do SOC
-      (recomendado, sem Premium) **ou** fluxo agendado no Power Automate
-      (exige licença Premium), ambos com o mesmo `SYNC_SECRET`.
+- [ ] **Sync (uma das opções da Etapa A):** fluxo para o Dropbox
+      (Standard, recomendado) + secret `DROPBOX_FILE_URL`; **ou** agente
+      `soc-sync-agent.ps1` no PC do SOC; **ou** fluxo HTTP do Power Automate
+      (exige licença Premium).
 - [x] **Cloudflare (feito):** login, KV criado com `id` no `wrangler.toml`,
       deploy publicado (`soc-dashboard-8nu.pages.dev`), `SYNC_SECRET`
       cadastrado em production e endpoint validado com sync de teste.
