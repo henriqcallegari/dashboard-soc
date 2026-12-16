@@ -20,7 +20,7 @@ compatibility_date = "2024-09-23"
 
 [[kv_namespaces]]
 binding = "INCIDENTS_KV"
-id = "00000000000000000000000000000000"  # <-- substituir pelo id do `kv namespace create`
+id = "847083de900041c6b512e6cf6aab0fb7"
 
 [vars]
 # --- Variáveis NÃO secretas (podem ser versionadas) -------------------
