@@ -145,6 +145,46 @@ não afetam o sync, e o carimbo de sync fica sempre recente (o que torna o
 > agendado é preferido porque desacopla o dashboard de quem mantém o
 > fluxo original e mantém o `lastUpdated` sempre corrente.
 
+### Alternativa sem licença Premium — sync pelo PC do SOC (PnP PowerShell)
+
+O conector **HTTP** do Power Automate exige licença Premium. Sem ela (e sem
+depender da TI para um app registration), o próprio **PC do SOC** pode fazer
+o papel do fluxo: um script lê o `soc_data.json` do SharePoint com login
+delegado do usuário logado (PnP PowerShell, token em cache) e envia ao
+**mesmo** `POST /api/sync` com o mesmo `X-Sync-Secret`. O dado não sai da
+rede corporativa para armazenamento de terceiros — vai direto do PC do SOC
+para o seu Worker na Cloudflare; nenhum link público é usado.
+
+1. No PC do SOC (PowerShell como usuário logado):
+
+   ```powershell
+   Install-Module PnP.PowerShell -Scope CurrentUser   # uma vez
+   # .dev.vars ao lado do script, com o MESMO SYNC_SECRET da Cloudflare
+   # (copie de .dev.vars.example e preencha)
+   powershell -ExecutionPolicy Bypass -File .\scripts\sync-sharepoint.ps1 -Interactive
+   ```
+
+   O `-Interactive` abre o login Microsoft 365; após o consentimento/login,
+   o token fica em cache no perfil do usuário. Se o tenant bloquear o
+   consentimento (erro de acesso negado/sem consentimento), este caminho não
+   serve — restam a licença Premium (via gestor) ou o app registration
+   (via TI).
+
+2. Confira no log (`scripts/sync.log`): `Sync OK: count=...`. O painel deve
+   sair de `DATA_NOT_SYNCED` para os dados reais.
+
+3. Agende a cada 10 minutos (somente com o usuário logado — o token em cache
+   é do perfil interativo):
+
+   ```powershell
+   schtasks /Create /TN "SOC Dashboard Sync" /SC MINUTE /MO 10 /F `
+     /TR "powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\caminho\scripts\sync-sharepoint.ps1"
+   ```
+
+> Se você já criou o fluxo do Power Automate com a ação HTTP, ele pode ser
+> apagado/pausado ao usar esta alternativa — os dois caminhos alimentam o
+> mesmo endpoint com o mesmo segredo.
+
 ## 5. Etapa B — Cloudflare
 
 ### 5.1 Login, KV e primeiro deploy
@@ -307,8 +347,9 @@ Troubleshooting por código:
 
 ## 11. Pendências (ações suas, não automatizáveis)
 
-- [ ] **Power Automate:** gerar o `SYNC_SECRET` e criar o fluxo agendado
-      de sync (Etapa A).
+- [ ] **Sync (uma das duas):** fluxo agendado no Power Automate (exige
+      licença Premium) **ou** script PnP no PC do SOC (Etapa A e sua
+      alternativa), ambos com o mesmo `SYNC_SECRET`.
 - [ ] **Cloudflare:** `wrangler login`; criar o KV e colar o `id` no
       `wrangler.toml`; primeiro deploy; `secret put SYNC_SECRET`;
       redeploy; domínio personalizado.
