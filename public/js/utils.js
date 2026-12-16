@@ -62,8 +62,16 @@ export function cleanExternalUrl(value) {
   if (value === null || value === undefined) return '';
   const raw = String(value).trim();
   if (!raw || raw === '- - -') return '';
+  // O SharePoint as vezes grava "- - - https://..." (placeholder + URL).
+  // Nesse caso extrai a primeira URL embutida antes de validar.
+  let candidate = raw;
+  if (!/^https?:\/\//i.test(candidate)) {
+    const match = candidate.match(/https?:\/\/[^\s"']+/i);
+    if (!match) return '';
+    candidate = match[0];
+  }
   try {
-    const url = new URL(raw);
+    const url = new URL(candidate);
     if (url.protocol !== 'https:' && url.protocol !== 'http:') return '';
     return url.href;
   } catch {

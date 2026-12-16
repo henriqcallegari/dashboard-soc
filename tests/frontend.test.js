@@ -59,6 +59,11 @@ test('links inválidos são rejeitados (placeholder, null, javascript:, texto)',
     'https://security.microsoft.com/incidents/1',
   );
   assert.equal(cleanExternalUrl('http://example.com/x'), 'http://example.com/x');
+  // Placeholder do SharePoint seguido da URL real (formato visto em produção)
+  assert.equal(
+    cleanExternalUrl('- - - https://security.microsoft.com/incidents/297816/'),
+    'https://security.microsoft.com/incidents/297816/',
+  );
 });
 
 test('escapeHtml neutraliza markup vindo do JSON (anti-XSS)', () => {
