@@ -45,7 +45,7 @@ function cacheElements() {
 }
 
 function sourceLabel(source) {
-  if (source === 'kv') return 'Power Automate';
+  if (source === 'kv') return 'PC do SOC';
   if (source === 'sharepoint') return 'SharePoint';
   if (source === 'stale-cache') return 'cache (SharePoint indisponível)';
   return 'cache';
@@ -365,7 +365,7 @@ async function loadData({ refresh = false } = {}) {
 
     if (envelope.stale) {
       showBanner(
-        `Sem sincronização recente do Power Automate — exibindo dados de ${effectiveLabel}. ` +
+        `Sem sincronização recente do PC do SOC — exibindo dados de ${effectiveLabel}. ` +
           'A página tentará atualizar automaticamente.',
         'warning',
       );

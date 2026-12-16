@@ -1,4 +1,4 @@
-# SOC Command Center — Cloudflare Pages + Power Automate + KV
+# SOC Command Center — Cloudflare Pages + Sync (PC do SOC) + KV
 
 Dashboard operacional do SOC servido em subdomínio próprio
 (`https://soc.seudominio.com.br`), protegido pelo Cloudflare Access.
@@ -7,7 +7,7 @@ Dashboard operacional do SOC servido em subdomínio próprio
 Fluxo existente do Power Automate
   └─ gera soc_data.json no SharePoint (Documentos Compartilhados/DashboardSOC)
        │
-       ▼  (novo fluxo agendado, Etapa A — lê o arquivo e envia)
+       ▼  (agente no PC do SOC, Etapa A — lê o arquivo e envia a cada 10 min)
 POST /api/sync  (header X-Sync-Secret)
   └─ Cloudflare Pages Functions valida e grava no Cloudflare KV
        └─ GET /api/incidents lê o KV
@@ -16,9 +16,14 @@ POST /api/sync  (header X-Sync-Secret)
 ```
 
 Não há Microsoft Entra ID/Microsoft Graph neste desenho: a única credencial
-é o segredo compartilhado entre o fluxo do Power Automate e o endpoint
-`/api/sync`, guardado como Cloudflare Secret. O SharePoint continua sendo
-onde o arquivo é gerado; o dashboard lê o snapshot sincronizado no KV.
+é o segredo compartilhado entre o agente de sincronização (PC do SOC) e o
+endpoint `/api/sync`, guardado como Cloudflare Secret. O SharePoint continua
+sendo onde o arquivo é gerado; o dashboard lê o snapshot sincronizado no KV.
+Verificações de campo feitas pelo solicitante: o conector HTTP do Power
+Automate exige licença Premium; leitura direta pelo navegador é bloqueada
+pelo CORS do SharePoint (`Access-Control-Allow-Origin: *` é incompatível com
+requisições autenticadas) e links “Anyone” estão desabilitados no tenant —
+por isso o sync roda no PC do SOC com a sessão do operador.
 
 ## 1. Estrutura do projeto
 
@@ -36,7 +41,7 @@ soc-dashboard/
 ├── functions/              # Pages Functions (backend, mesma origem)
 │   ├── _middleware.js      # cabeçalhos de segurança em todas as respostas
 │   ├── api/
-│   │   ├── sync.js         # POST /api/sync (Power Automate → KV)
+│   │   ├── sync.js         # POST /api/sync (agente/PA → KV)
 │   │   ├── incidents.js    # GET /api/incidents (lê o KV)
 │   │   └── health.js       # GET /api/health
 │   └── _lib/
@@ -47,7 +52,9 @@ soc-dashboard/
 │       ├── logger.js       # logs JSON com lista permitida de campos
 │       └── errors.js       # códigos de erro estáveis e mensagens seguras
 ├── tests/                  # node:test, dados fictícios, sem rede
-├── scripts/check.mjs       # verificação de sintaxe de todos os JS
+├── scripts/
+│   ├── check.mjs           # verificação de sintaxe de todos os JS
+│   └── soc-sync-agent.ps1  # agente no PC do SOC (PnP → POST /api/sync)
 ├── wrangler.toml           # config. Pages + binding KV + variáveis
 ├── .dev.vars.example       # modelo p/ desenvolvimento local
 ├── package.json
@@ -58,14 +65,15 @@ soc-dashboard/
 
 | Nome | Tipo | Onde fica | Descrição |
 |---|---|---|---|
-| `SYNC_SECRET` | **Secret** | Cloudflare Secret **e** cabeçalho `X-Sync-Secret` no Power Automate | Segredo compartilhado do sync (64 caracteres aleatórios) |
+| `SYNC_SECRET` | **Secret** | Cloudflare Secret **e** `.dev.vars`/ambiente no PC do SOC (ou cabeçalho no PA) | Segredo compartilhado do sync (64 caracteres aleatórios) |
 | `INCIDENTS_KV` | binding | `wrangler.toml` `[[kv_namespaces]]` | Namespace KV que guarda o snapshot dos incidentes |
 | `SYNC_STALE_AFTER_MINUTES` | variável | `wrangler.toml` | Idade máxima do último sync antes de `stale:true` (padrão `1440` = 24h; `0` = nunca) |
 | `APP_VERSION` | variável | `wrangler.toml` | Versão exibida no health |
 
 ⚠️ Nunca coloque `SYNC_SECRET` no HTML/JS do dashboard, em arquivo
 versionado ou em log. Em produção ele vive somente no Secret da Cloudflare
-e no cabeçalho da ação HTTP do fluxo. Localmente, somente em `.dev.vars`
+e no PC do SOC (`.dev.vars` local ou variável `SOC_SYNC_SECRET`) ou no
+cabeçalho da ação HTTP do fluxo. Localmente, somente em `.dev.vars`
 (já está no `.gitignore`).
 
 ## 3. Desenvolvimento local
@@ -96,16 +104,20 @@ curl.exe http://127.0.0.1:8788/api/incidents
 curl.exe "http://127.0.0.1:8788/api/health?deep=1"
 ```
 
-## 4. Etapa A — Power Automate (fluxo de sync)
+## 4. Etapa A — Sincronização dos dados
 
-O fluxo que gera o `soc_data.json` **não precisa mudar**. Crie um fluxo
-novo e simples, na sua própria conta (ambiente padrão), que lê o arquivo
-periodicamente e o envia ao dashboard. Assim, alterações no fluxo original
-não afetam o sync, e o carimbo de sync fica sempre recente (o que torna o
-`stale` do painel confiável).
+O fluxo que gera o `soc_data.json` **não precisa mudar**. Duas opções
+alimentam o mesmo `POST /api/sync` com o mesmo `SYNC_SECRET`:
 
-1. **Gere o segredo** (uma vez) e guarde-o num local seguro — ele será
-   usado nos passos 3 (Cloudflare) e 5 (fluxo):
+- **Sem licença Premium (recomendada neste ambiente):** agente no PC do SOC
+  — seção seguinte, script `scripts/soc-sync-agent.ps1`.
+- **Com licença Premium:** fluxo agendado no Power Automate com a ação HTTP
+  padrão — passos abaixo.
+
+### Opção com Premium — fluxo do Power Automate
+
+1. **Gere o segredo** (uma vez; se já existe `SYNC_SECRET` na Cloudflare,
+   reutilize o mesmo valor):
 
    ```powershell
    ((New-Guid).Guid -replace '-','') + ((New-Guid).Guid -replace '-','')
@@ -145,45 +157,60 @@ não afetam o sync, e o carimbo de sync fica sempre recente (o que torna o
 > agendado é preferido porque desacopla o dashboard de quem mantém o
 > fluxo original e mantém o `lastUpdated` sempre corrente.
 
-### Alternativa sem licença Premium — sync pelo PC do SOC (PnP PowerShell)
+### Opção sem Premium (recomendada) — agente no PC do SOC
 
-O conector **HTTP** do Power Automate exige licença Premium. Sem ela (e sem
-depender da TI para um app registration), o próprio **PC do SOC** pode fazer
-o papel do fluxo: um script lê o `soc_data.json` do SharePoint com login
-delegado do usuário logado (PnP PowerShell, token em cache) e envia ao
-**mesmo** `POST /api/sync` com o mesmo `X-Sync-Secret`. O dado não sai da
-rede corporativa para armazenamento de terceiros — vai direto do PC do SOC
-para o seu Worker na Cloudflare; nenhum link público é usado.
+Sem licença Premium (e sem depender da TI para um app registration), o
+próprio **PC do SOC** faz o papel do fluxo: `scripts/soc-sync-agent.ps1`
+lê o `soc_data.json` do SharePoint com a sessão Microsoft 365 do operador
+(PnP PowerShell; login interativo uma vez, token em cache no perfil) e envia
+ao **mesmo** `POST /api/sync` com o mesmo `X-Sync-Secret`. O dado não passa
+por armazenamento de terceiros nem link público — vai direto do PC do SOC
+para o Worker na Cloudflare.
 
-1. No PC do SOC (PowerShell como usuário logado):
+1. **Copie para o PC do SOC:** `scripts/soc-sync-agent.ps1` e crie um
+   `.dev.vars` ao lado dele (ou na raiz do repositório clonado) com o
+   **mesmo** `SYNC_SECRET` da Cloudflare (modelo em `.dev.vars.example`;
+   valor atual pode ser reutilizado do `.dev.vars` da máquina de dev —
+   não versione esse arquivo).
 
-   ```powershell
-   Install-Module PnP.PowerShell -Scope CurrentUser   # uma vez
-   # .dev.vars ao lado do script, com o MESMO SYNC_SECRET da Cloudflare
-   # (copie de .dev.vars.example e preencha)
-   powershell -ExecutionPolicy Bypass -File .\scripts\sync-sharepoint.ps1 -Interactive
-   ```
-
-   O `-Interactive` abre o login Microsoft 365; após o consentimento/login,
-   o token fica em cache no perfil do usuário. Se o tenant bloquear o
-   consentimento (erro de acesso negado/sem consentimento), este caminho não
-   serve — restam a licença Premium (via gestor) ou o app registration
-   (via TI).
-
-2. Confira no log (`scripts/sync.log`): `Sync OK: count=...`. O painel deve
-   sair de `DATA_NOT_SYNCED` para os dados reais.
-
-3. Agende a cada 10 minutos (somente com o usuário logado — o token em cache
-   é do perfil interativo):
+2. **Instalação e primeiro login** (uma vez, como o operador do SOC):
 
    ```powershell
-   schtasks /Create /TN "SOC Dashboard Sync" /SC MINUTE /MO 10 /F `
-     /TR "powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\caminho\scripts\sync-sharepoint.ps1"
+   powershell -ExecutionPolicy Bypass -File .\soc-sync-agent.ps1 -Setup
    ```
+
+   O `-Setup` instala o módulo `PnP.PowerShell` (CurrentUser, se faltar),
+   abre o login Microsoft 365 no navegador (conclua MFA/consentimento),
+   baixa o arquivo atual para validar e já faz o primeiro sync. Se o
+   tenant bloquear o consentimento do app do PnP (erro de acesso negado),
+   este caminho não serve — restam a licença Premium (via gestor) ou o
+   app registration (via TI).
+
+3. **Confira o log** (`scripts/soc-sync-agent.log` ao lado do script):
+   `OK sync: count=...`. O painel sai de `DATA_NOT_SYNCED` para os dados
+   reais. Teste rápido do envio sem SharePoint:
+   `.\soc-sync-agent.ps1 -TestPost -PayloadFile <arquivo.json>`.
+
+4. **Agende para iniciar com o logon** (o script faz o loop a cada
+   10 minutos; precisa rodar **somente com o usuário logado**, pois o
+   token em cache é do perfil interativo):
+
+   ```powershell
+   schtasks /Create /TN "SOC Dashboard Sync" /SC ONLOGON /RL LIMITED /F `
+     /TR "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File C:\caminho\soc-sync-agent.ps1"
+   ```
+
+   Quando o token expirar, o agente registra `ERRO` no log e continua
+   tentando; rode novamente com `-Setup` para refazer o login (o painel
+   sinaliza `stale` após `SYNC_STALE_AFTER_MINUTES`).
 
 > Se você já criou o fluxo do Power Automate com a ação HTTP, ele pode ser
 > apagado/pausado ao usar esta alternativa — os dois caminhos alimentam o
-> mesmo endpoint com o mesmo segredo.
+> mesmo endpoint com o mesmo segredo. Teste de campo que motivou esta
+> opção: leitura direta pelo navegador foi bloqueada pelo CORS do
+> SharePoint (`Access-Control-Allow-Origin: *` incompatível com
+> `credentials: 'include'`) e links “Anyone” estão indisponíveis no tenant
+> (somente “People in TJDF”; chamada anônima retornou 403).
 
 ## 5. Etapa B — Cloudflare
 
@@ -279,34 +306,34 @@ Esperado:
 
 - `health` → `200`, `"status":"ok"`, `missing: []` — sem expor o segredo.
 - `health?deep=1` → `storage.hasData: true` e `updatedAt` recente
-  (minutos, pelo fluxo agendado).
+  (minutos, pelo agente/fluxo de sync).
 - `incidents` → `200`, `source:"kv"`, `stale:false`, `count` igual ao
   número de itens do `soc_data.json`, `lastUpdated` = último sync.
 - Sem sessão do Access, o navegador é redirecionado ao login; `curl` sem
   segredo em `/api/sync` → `401`.
 - No painel: KPIs/gráficos/tabela preenchidos, filtros funcionando,
-  rodapé com horário efetivo e fonte “Power Automate”.
+  rodapé com horário efetivo e fonte “PC do SOC”.
 
 Troubleshooting por código:
 
 | Código / situação | Causa provável | Ação |
 |---|---|---|
-| `DATA_NOT_SYNCED` (503) | Fluxo de sync nunca concluiu | Rodar o fluxo manualmente e olhar a saída da ação HTTP (Etapa A.5) |
-| `401 UNAUTHORIZED` no sync | Segredo divergente entre fluxo e Cloudflare | Reaplicar o mesmo valor nos dois lugares e testar de novo |
-| `400 INVALID_JSON_SHAPE` | Body não é o array de incidentes | Conferir a saída escolhida no Body da ação HTTP |
-| `stale:true` no painel | Sem sync há mais de `SYNC_STALE_AFTER_MINUTES` (24h) | Verificar se o fluxo está ativo/conectado |
+| `DATA_NOT_SYNCED` (503) | Agente/fluxo de sync nunca concluiu | Rodar o agente com `-Once` (ou o fluxo) e conferir `soc-sync-agent.log` |
+| `401 UNAUTHORIZED` no sync | Segredo divergente entre agente/fluxo e Cloudflare | Reaplicar o mesmo valor nos dois lugares e testar de novo |
+| `400 INVALID_JSON_SHAPE` | Conteúdo enviado não é o array de incidentes | Conferir o caminho/conteúdo baixado do SharePoint |
+| `stale:true` no painel | Sem sync há mais de `SYNC_STALE_AFTER_MINUTES` (24h) | Verificar se o agente está rodando; token expirado pede `-Setup` de novo |
 | `CONFIGURATION_ERROR` | `SYNC_SECRET` ou binding KV ausentes | Etapa B.1/B.2 (id do KV no `wrangler.toml` + secret) |
 | Dashboard pede login a cada acesso | Sessão do Access curta/expirada | Ajustar a duração da sessão da política (respeitando a política interna) |
 
 ## 8. Operação contínua
 
-- **Atualização:** fluxo a cada 10 min → `POST /api/sync` → KV → painel
-  lê a cada 10 min. O botão “Atualizar Agora” força releitura imediata
-  do KV (a propagação do KV entre regiões pode levar até ~60s após um
-  sync; para o telão, irrelevante).
+- **Atualização:** agente (PC do SOC) ou fluxo a cada 10 min →
+  `POST /api/sync` → KV → painel lê a cada 10 min. O botão “Atualizar
+  Agora” força releitura imediata do KV (a propagação do KV entre regiões
+  pode levar até ~60s após um sync; para o telão, irrelevante).
 - **Rotação do segredo:** gere um novo valor → `wrangler pages secret put
-  SYNC_SECRET` → atualize o cabeçalho no fluxo → redeploy → teste uma
-  execução do fluxo.
+  SYNC_SECRET` → atualize o `.dev.vars` no PC do SOC (ou o cabeçalho no
+  fluxo) → redeploy → teste uma sincronização.
 - **Logs** (JSON, sem dados pessoais/segredo): `api_sync_ok`,
   `api_sync_unauthorized`, `api_sync_error`, `api_incidents_ok`,
   `api_incidents_error`, `api_health`, `health_deep_check_failed`,
@@ -326,7 +353,7 @@ Troubleshooting por código:
   CSP `script-src 'self'`); Chart.js vendorizado (sem CDN); filtro
   “Analista” aceita quem reconheceu **ou** resolveu.
 - **Primeira versão (Entra ID + Graph)** foi implementada e depois
-  substituída por esta (Power Automate → KV) a pedido do solicitante,
+  substituída por esta (sync Power Automate/agente → KV) a pedido do solicitante,
   para eliminar a dependência de um app registration no Entra ID. O
   histórico completo está no git; os arquivos `auth.js`, `graph.js`,
   `sharepoint.js` e `services.js` foram removidos nesta versão.
@@ -347,12 +374,13 @@ Troubleshooting por código:
 
 ## 11. Pendências (ações suas, não automatizáveis)
 
-- [ ] **Sync (uma das duas):** fluxo agendado no Power Automate (exige
-      licença Premium) **ou** script PnP no PC do SOC (Etapa A e sua
-      alternativa), ambos com o mesmo `SYNC_SECRET`.
-- [ ] **Cloudflare:** `wrangler login`; criar o KV e colar o `id` no
-      `wrangler.toml`; primeiro deploy; `secret put SYNC_SECRET`;
-      redeploy; domínio personalizado.
+- [ ] **Sync (uma das duas):** agente `soc-sync-agent.ps1` no PC do SOC
+      (recomendado, sem Premium) **ou** fluxo agendado no Power Automate
+      (exige licença Premium), ambos com o mesmo `SYNC_SECRET`.
+- [x] **Cloudflare (feito):** login, KV criado com `id` no `wrangler.toml`,
+      deploy publicado (`soc-dashboard-8nu.pages.dev`), `SYNC_SECRET`
+      cadastrado em production e endpoint validado com sync de teste.
+- [ ] **Cloudflare (falta):** domínio personalizado.
 - [ ] **Cloudflare Access:** aplicativo do dashboard (SSO) + aplicativo
       Bypass **somente** para `/api/sync`.
 - [ ] **Estação do SOC:** atalho Edge kiosk na inicialização + teste de

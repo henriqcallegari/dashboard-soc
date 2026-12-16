@@ -34,7 +34,7 @@ export const publicErrorMessage = Object.freeze({
   [ErrorCodes.CONFIGURATION_ERROR]:
     'Serviço temporariamente indisponível: configuração incompleta no servidor.',
   [ErrorCodes.DATA_NOT_SYNCED]:
-    'Nenhum dado sincronizado ainda. Verifique se o fluxo do Power Automate executou o envio para /api/sync.',
+    'Nenhum dado sincronizado ainda. Verifique se o agente de sincronização (soc-sync-agent.ps1) executou o envio para /api/sync.',
   [ErrorCodes.UNAUTHORIZED]: 'Não autorizado.',
   [ErrorCodes.INVALID_JSON]: 'O corpo da requisição não é um JSON válido.',
   [ErrorCodes.INVALID_JSON_SHAPE]:
