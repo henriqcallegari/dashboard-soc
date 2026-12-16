@@ -1,54 +1,56 @@
-// 15) Segurança dos endpoints: método, envelope, health sem segredos,
-//     e ausência de credenciais/tokens nas respostas.
+// Endpoints: POST /api/sync (Power Automate → KV), GET /api/incidents e
+// GET /api/health — autenticação por segredo, métodos, envelope, stale.
 import assert from 'node:assert/strict';
-import { afterEach, beforeEach, test } from 'node:test';
+import { test } from 'node:test';
 import { onRequest as healthHandler } from '../functions/api/health.js';
 import { onRequest as incidentsHandler } from '../functions/api/incidents.js';
-import { resetAllCachesForTests } from '../functions/_lib/cache.js';
-import { resetServicesForTests } from '../functions/_lib/services.js';
+import { onRequest as syncHandler } from '../functions/api/sync.js';
 import { sampleIncidents } from './fixtures.js';
-import { createFakeMicrosoft } from './helpers.js';
-import { FAKE_ENV } from './stack.js';
+import { createFakeKv, fakeEnv, FAKE_SECRET } from './helpers.js';
 
-let fake;
-
-beforeEach(() => {
-  resetAllCachesForTests();
-  resetServicesForTests();
-  fake = createFakeMicrosoft({ incidents: sampleIncidents });
-  globalThis.fetch = fake.fetchFn;
-});
-
-afterEach(() => {
-  resetAllCachesForTests();
-  resetServicesForTests();
-  delete globalThis.fetch;
-});
-
-function context(url, env = FAKE_ENV, method = 'GET') {
-  return { request: new Request(url, { method }), env };
+function postSync(body, { secret = FAKE_SECRET, env } = {}) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (secret !== null) headers['X-Sync-Secret'] = secret;
+  return syncHandler({
+    request: new Request('http://localhost/api/sync', {
+      method: 'POST',
+      headers,
+      body: typeof body === 'string' ? body : JSON.stringify(body),
+    }),
+    env,
+  });
 }
 
-test('GET /api/incidents devolve envelope com campos originais e fonte', async () => {
-  const response = await incidentsHandler(
-    context('http://localhost/api/incidents'),
-  );
-  assert.equal(response.status, 200);
+test('sync válido grava no KV e GET /api/incidents devolve os dados', async () => {
+  const kv = createFakeKv();
+  const env = fakeEnv(kv);
 
+  const syncResponse = await postSync(sampleIncidents, { env });
+  assert.equal(syncResponse.status, 200);
+  const syncBody = await syncResponse.json();
+  assert.equal(syncBody.success, true);
+  assert.equal(syncBody.count, sampleIncidents.length);
+  assert.equal(syncBody.source, 'kv');
+  assert.ok(!Number.isNaN(Date.parse(syncBody.lastUpdated)));
+
+  const response = await incidentsHandler({
+    request: new Request('http://localhost/api/incidents'),
+    env,
+  });
+  assert.equal(response.status, 200);
   const body = await response.json();
   assert.equal(body.success, true);
   assert.equal(body.count, sampleIncidents.length);
-  assert.equal(body.source, 'sharepoint');
+  assert.equal(body.source, 'kv');
   assert.equal(body.stale, false);
-  assert.ok(!Number.isNaN(Date.parse(body.lastUpdated)));
+  assert.equal(body.lastUpdated, syncBody.lastUpdated);
   assert.equal(body.data[0].IncidentID, '230144');
+  assert.equal(body.data[0].Title, 'RDP connection outside CyberArk (NSX)');
   assert.equal(body.data[0].Acknowledge, 'Analista Um');
   assert.equal(body.data[0].SentinelURL, '- - -'); // preservado como veio
 
   const raw = JSON.stringify(body);
-  assert.ok(!raw.includes(FAKE_ENV.CLIENT_SECRET));
-  assert.ok(!raw.includes('fake-access-token'));
-  assert.ok(!raw.includes(FAKE_ENV.CLIENT_ID));
+  assert.ok(!raw.includes(FAKE_SECRET));
 
   // Cabeçalhos de segurança presentes.
   assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
@@ -56,82 +58,170 @@ test('GET /api/incidents devolve envelope com campos originais e fonte', async (
   assert.equal(response.headers.get('cache-control'), 'no-store');
 });
 
-test('GET /api/incidents repetido usa cache do backend (source=cache)', async () => {
-  await incidentsHandler(context('http://localhost/api/incidents'));
-  const second = await incidentsHandler(
-    context('http://localhost/api/incidents'),
-  );
-  const body = await second.json();
-  assert.equal(body.source, 'cache');
-  assert.equal(fake.counts.file, 1);
+test('sync sem segredo ou com segredo errado é rejeitado (401) e nada é gravado', async () => {
+  const kv = createFakeKv();
+  const env = fakeEnv(kv);
+
+  const noHeader = await postSync(sampleIncidents, { secret: null, env });
+  assert.equal(noHeader.status, 401);
+  assert.equal((await noHeader.json()).error.code, 'UNAUTHORIZED');
+
+  const wrong = await postSync(sampleIncidents, { secret: 'errado', env });
+  assert.equal(wrong.status, 401);
+
+  assert.equal(kv.map.size, 0);
 });
 
-test('POST /api/incidents é rejeitado com 405 e Allow: GET', async () => {
-  const response = await incidentsHandler(
-    context('http://localhost/api/incidents', FAKE_ENV, 'POST'),
-  );
-  assert.equal(response.status, 405);
-  assert.equal(response.headers.get('allow'), 'GET');
-  const body = await response.json();
-  assert.equal(body.success, false);
-  assert.equal(body.error.code, 'METHOD_NOT_ALLOWED');
+test('sync com JSON inválido (400) e forma inválida (400) não grava', async () => {
+  const kv = createFakeKv();
+  const env = fakeEnv(kv);
+
+  const invalidJson = await postSync('{ nao-json', { env });
+  assert.equal(invalidJson.status, 400);
+  assert.equal((await invalidJson.json()).error.code, 'INVALID_JSON');
+
+  const invalidShape = await postSync({ incidents: [] }, { env });
+  assert.equal(invalidShape.status, 400);
+  assert.equal((await invalidShape.json()).error.code, 'INVALID_JSON_SHAPE');
+
+  assert.equal(kv.map.size, 0);
 });
 
-test('sem segredos configurados: 500 CONFIGURATION_ERROR genérico', async () => {
-  const response = await incidentsHandler(
-    context('http://localhost/api/incidents', {}),
-  );
-  assert.equal(response.status, 500);
-  const body = await response.json();
-  assert.equal(body.error.code, 'CONFIGURATION_ERROR');
-  assert.equal(fake.counts.token, 0); // nem tenta autenticar
-});
+test('sync aceita envelope {data:[...]} e descarta itens não-objeto', async () => {
+  const kv = createFakeKv();
+  const env = fakeEnv(kv);
 
-test('GET /api/health raso: ok, sem Client ID/Secret/tokens/incidentes', async () => {
-  const response = await healthHandler(
-    context('http://localhost/api/health'),
+  const response = await postSync(
+    { data: [sampleIncidents[0], null, 'lixo'] },
+    { env },
   );
   assert.equal(response.status, 200);
   const body = await response.json();
-  assert.equal(body.status, 'ok');
-  assert.deepEqual(body.checks.configuration.missing, []);
-  assert.equal(body.checks.cache.hasIncidents, false);
-
-  const raw = JSON.stringify(body);
-  assert.ok(!raw.includes(FAKE_ENV.CLIENT_ID));
-  assert.ok(!raw.includes(FAKE_ENV.CLIENT_SECRET));
-  assert.ok(!raw.includes('fake-access-token'));
-  assert.ok(!raw.includes('230144')); // nenhum dado de incidente
-  assert.equal(fake.counts.token, 0); // health raso não chama o Graph
+  assert.equal(body.count, 1);
 });
 
-test('GET /api/health sem configuração: degraded 503 só com NOMES faltantes', async () => {
-  const response = await healthHandler(context('http://localhost/api/health', {}));
+test('sync aceita JSON duplamente codificado (string do Power Automate)', async () => {
+  const kv = createFakeKv();
+  const env = fakeEnv(kv);
+
+  const doubleEncoded = JSON.stringify(JSON.stringify(sampleIncidents));
+  const response = await postSync(doubleEncoded, { env });
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).count, sampleIncidents.length);
+});
+
+test('sync com corpo acima de 1MB é rejeitado (413)', async () => {
+  const kv = createFakeKv();
+  const env = fakeEnv(kv);
+  const big = JSON.stringify({ data: 'x'.repeat(1_000_001) });
+
+  const response = await postSync(big, { env });
+  assert.equal(response.status, 413);
+  assert.equal(kv.map.size, 0);
+});
+
+test('métodos errados: GET em /api/sync e POST em /api/incidents dão 405', async () => {
+  const kv = createFakeKv();
+  const env = fakeEnv(kv);
+
+  const syncGet = await syncHandler({
+    request: new Request('http://localhost/api/sync'),
+    env,
+  });
+  assert.equal(syncGet.status, 405);
+  assert.equal(syncGet.headers.get('allow'), 'POST');
+
+  const incidentsPost = await incidentsHandler({
+    request: new Request('http://localhost/api/incidents', { method: 'POST' }),
+    env,
+  });
+  assert.equal(incidentsPost.status, 405);
+  assert.equal(incidentsPost.headers.get('allow'), 'GET');
+});
+
+test('GET /api/incidents antes do primeiro sync: 503 DATA_NOT_SYNCED', async () => {
+  const kv = createFakeKv();
+  const response = await incidentsHandler({
+    request: new Request('http://localhost/api/incidents'),
+    env: fakeEnv(kv),
+  });
   assert.equal(response.status, 503);
-  const body = await response.json();
+  assert.equal((await response.json()).error.code, 'DATA_NOT_SYNCED');
+});
+
+test('sem SYNC_SECRET/KV: sync 500 genérico e health 503 só com nomes', async () => {
+  const syncResponse = await postSync(sampleIncidents, { env: {} });
+  assert.equal(syncResponse.status, 500);
+  assert.equal((await syncResponse.json()).error.code, 'CONFIGURATION_ERROR');
+
+  const health = await healthHandler({
+    request: new Request('http://localhost/api/health'),
+    env: {},
+  });
+  assert.equal(health.status, 503);
+  const body = await health.json();
   assert.equal(body.status, 'degraded');
   assert.deepEqual(body.checks.configuration.missing, [
-    'TENANT_ID',
-    'CLIENT_ID',
-    'CLIENT_SECRET',
+    'SYNC_SECRET',
+    'INCIDENTS_KV',
   ]);
 });
 
-test('GET /api/health?deep=1 valida site+drive no Graph', async () => {
-  const response = await healthHandler(
-    context('http://localhost/api/health?deep=1'),
-  );
-  assert.equal(response.status, 200);
+test('stale: sync antigo além do limite marca stale:true com lastUpdated real', async () => {
+  const kv = createFakeKv();
+  const oldEnv = fakeEnv(kv, { SYNC_STALE_AFTER_MINUTES: '60' });
+  await postSync(sampleIncidents, { env: oldEnv });
+
+  // Reescreve o registro com updatedAt de 2 horas atrás.
+  const key = [...kv.map.keys()][0];
+  const record = JSON.parse(kv.map.get(key));
+  record.updatedAt = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
+  kv.map.set(key, JSON.stringify(record));
+
+  const response = await incidentsHandler({
+    request: new Request('http://localhost/api/incidents'),
+    env: oldEnv,
+  });
   const body = await response.json();
-  assert.equal(body.status, 'ok');
-  assert.equal(body.checks.graph.ok, true);
-  assert.equal(body.checks.graph.siteReachable, true);
-  assert.equal(body.checks.graph.driveFound, true);
+  assert.equal(body.stale, true);
+  assert.equal(body.lastUpdated, record.updatedAt);
+  assert.equal(body.count, sampleIncidents.length);
 });
 
-test('POST /api/health é rejeitado com 405', async () => {
-  const response = await healthHandler(
-    context('http://localhost/api/health', FAKE_ENV, 'POST'),
-  );
-  assert.equal(response.status, 405);
+test('health raso ok sem vazar segredo; deep confirma dado sincronizado', async () => {
+  const kv = createFakeKv();
+  const env = fakeEnv(kv);
+
+  const shallow = await healthHandler({
+    request: new Request('http://localhost/api/health'),
+    env,
+  });
+  assert.equal(shallow.status, 200);
+  const shallowBody = await shallow.json();
+  assert.equal(shallowBody.status, 'ok');
+  assert.deepEqual(shallowBody.checks.configuration.missing, []);
+  assert.ok(!JSON.stringify(shallowBody).includes(FAKE_SECRET));
+  assert.ok(!JSON.stringify(shallowBody).includes('230144'));
+
+  await postSync(sampleIncidents, { env });
+  const deep = await healthHandler({
+    request: new Request('http://localhost/api/health?deep=1'),
+    env,
+  });
+  assert.equal(deep.status, 200);
+  const deepBody = await deep.json();
+  assert.equal(deepBody.checks.storage.hasData, true);
+  assert.ok(!Number.isNaN(Date.parse(deepBody.checks.storage.updatedAt)));
+});
+
+test('health deep sem nenhum sync: degraded com DATA_NOT_SYNCED', async () => {
+  const kv = createFakeKv();
+  const deep = await healthHandler({
+    request: new Request('http://localhost/api/health?deep=1'),
+    env: fakeEnv(kv),
+  });
+  assert.equal(deep.status, 503);
+  const body = await deep.json();
+  assert.equal(body.checks.storage.hasData, false);
+  assert.equal(body.checks.storage.code, 'DATA_NOT_SYNCED');
 });

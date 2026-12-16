@@ -1,8 +1,8 @@
-# Copie para .dev.vars (DESENVOLVIMENTO LOCAL SOMENTE) e preencha com os
-# valores do App Registration do Entra ID. O arquivo .dev.vars está no
-# .gitignore — NUNCA faça commit dele.
-# Em produção, use Cloudflare Secrets (painel ou `wrangler pages secret put`).
+# Copie para .dev.vars (DESENVOLVIMENTO LOCAL SOMENTE) e preencha com um
+# segredo de teste. O arquivo .dev.vars está no .gitignore — NUNCA faça
+# commit dele. O KV é simulado localmente pelo Miniflare (wrangler dev).
+# Em produção, use o Cloudflare Secret SYNC_SECRET (painel ou
+# `wrangler pages secret put SYNC_SECRET --project-name soc-dashboard`)
+# e o mesmo valor no cabeçalho X-Sync-Secret do fluxo do Power Automate.
 
-TENANT_ID=00000000-0000-0000-0000-000000000000
-CLIENT_ID=00000000-0000-0000-0000-000000000000
-CLIENT_SECRET=trocar-pelo-secret-gerado-no-entra-id
+SYNC_SECRET=trocar-por-um-segredo-de-teste-local

@@ -1,10 +1,10 @@
 // Erro de aplicação com código estável para logs e para a API.
-// Nunca carregue mensagens do upstream (Microsoft Graph/SharePoint)
-// que possam conter detalhes internos ou dados sensíveis.
+// Nunca carregue mensagens de terceiros que possam conter detalhes
+// internos ou dados sensíveis.
 
 export class AppError extends Error {
   /**
-   * @param {string} code Código estável (ex.: "GRAPH_FORBIDDEN").
+   * @param {string} code Código estável (ex.: "DATA_NOT_SYNCED").
    * @param {string} message Mensagem genérica e segura para o cliente.
    * @param {{status?: number, upstreamStatus?: number, retryable?: boolean}} [options]
    */
@@ -20,19 +20,11 @@ export class AppError extends Error {
 
 export const ErrorCodes = Object.freeze({
   CONFIGURATION_ERROR: 'CONFIGURATION_ERROR',
-  AUTH_FAILED: 'AUTH_FAILED',
-  AUTH_INVALID_RESPONSE: 'AUTH_INVALID_RESPONSE',
-  GRAPH_FORBIDDEN: 'GRAPH_FORBIDDEN',
-  GRAPH_NOT_FOUND: 'GRAPH_NOT_FOUND',
-  GRAPH_RATE_LIMITED: 'GRAPH_RATE_LIMITED',
-  GRAPH_UPSTREAM_ERROR: 'GRAPH_UPSTREAM_ERROR',
-  NETWORK_ERROR: 'NETWORK_ERROR',
-  REQUEST_TIMEOUT: 'REQUEST_TIMEOUT',
-  SITE_NOT_FOUND: 'SITE_NOT_FOUND',
-  DRIVE_NOT_FOUND: 'DRIVE_NOT_FOUND',
-  FILE_NOT_FOUND: 'FILE_NOT_FOUND',
+  DATA_NOT_SYNCED: 'DATA_NOT_SYNCED',
+  UNAUTHORIZED: 'UNAUTHORIZED',
   INVALID_JSON: 'INVALID_JSON',
   INVALID_JSON_SHAPE: 'INVALID_JSON_SHAPE',
+  PAYLOAD_TOO_LARGE: 'PAYLOAD_TOO_LARGE',
   METHOD_NOT_ALLOWED: 'METHOD_NOT_ALLOWED',
   INTERNAL_ERROR: 'INTERNAL_ERROR',
 });
@@ -41,32 +33,13 @@ export const ErrorCodes = Object.freeze({
 export const publicErrorMessage = Object.freeze({
   [ErrorCodes.CONFIGURATION_ERROR]:
     'Serviço temporariamente indisponível: configuração incompleta no servidor.',
-  [ErrorCodes.AUTH_FAILED]:
-    'Falha de autenticação com o Microsoft Graph. Verifique o registro do aplicativo no Entra ID.',
-  [ErrorCodes.AUTH_INVALID_RESPONSE]:
-    'Resposta inesperada do serviço de autenticação.',
-  [ErrorCodes.GRAPH_FORBIDDEN]:
-    'Sem permissão para acessar o site NUMAD no SharePoint. Verifique a permissão Sites.Selected.',
-  [ErrorCodes.GRAPH_NOT_FOUND]:
-    'Arquivo de incidentes não localizado no SharePoint.',
-  [ErrorCodes.GRAPH_RATE_LIMITED]:
-    'O Microsoft Graph limitou temporariamente as requisições. Tente novamente em instantes.',
-  [ErrorCodes.GRAPH_UPSTREAM_ERROR]:
-    'O Microsoft Graph retornou um erro inesperado. Tente novamente em instantes.',
-  [ErrorCodes.NETWORK_ERROR]:
-    'Falha de conexão com o Microsoft Graph.',
-  [ErrorCodes.REQUEST_TIMEOUT]:
-    'Tempo esgotado ao consultar o Microsoft Graph.',
-  [ErrorCodes.SITE_NOT_FOUND]:
-    'Site NUMAD não localizado no SharePoint.',
-  [ErrorCodes.DRIVE_NOT_FOUND]:
-    'Biblioteca “Documentos Compartilhados” não localizada no site NUMAD.',
-  [ErrorCodes.FILE_NOT_FOUND]:
-    'Arquivo soc_data.json não localizado na pasta DashboardSOC.',
-  [ErrorCodes.INVALID_JSON]:
-    'O arquivo de incidentes contém JSON inválido.',
+  [ErrorCodes.DATA_NOT_SYNCED]:
+    'Nenhum dado sincronizado ainda. Verifique se o fluxo do Power Automate executou o envio para /api/sync.',
+  [ErrorCodes.UNAUTHORIZED]: 'Não autorizado.',
+  [ErrorCodes.INVALID_JSON]: 'O corpo da requisição não é um JSON válido.',
   [ErrorCodes.INVALID_JSON_SHAPE]:
-    'O arquivo de incidentes não contém um array de incidentes válido.',
-  [ErrorCodes.METHOD_NOT_ALLOWED]: 'Método não permitido. Use GET.',
+    'O JSON recebido não contém um array de incidentes válido.',
+  [ErrorCodes.PAYLOAD_TOO_LARGE]: 'O JSON recebido excede o tamanho máximo permitido.',
+  [ErrorCodes.METHOD_NOT_ALLOWED]: 'Método não permitido.',
   [ErrorCodes.INTERNAL_ERROR]: 'Erro interno ao carregar os incidentes.',
 });

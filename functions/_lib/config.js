@@ -1,18 +1,19 @@
-// Configuração do backend.
+// Configuração do backend (arquitetura Power Automate → KV).
 //
-// SEGREDOS (Cloudflare Secrets — nunca versionados, nunca no frontend):
-//   TENANT_ID, CLIENT_ID, CLIENT_SECRET
+// SECRET (Cloudflare Secret — nunca versionado, nunca no frontend):
+//   SYNC_SECRET   — segredo compartilhado entre o fluxo do Power Automate
+//                   (cabeçalho X-Sync-Secret) e o endpoint POST /api/sync.
 //
-// Variáveis não secretas (wrangler.toml [vars] ou painel da Cloudflare):
-//   SITE_HOSTNAME, SITE_PATH, DRIVE_NAME, FILE_PATH, GRAPH_SITE_ID (opcional),
-//   CACHE_TTL_SECONDS, REQUEST_TIMEOUT_MS, GRAPH_MAX_RETRIES,
-//   HEALTH_DEEP_CHECK, APP_VERSION
+// BINDING (não secreto): INCIDENTS_KV (Cloudflare KV, ver wrangler.toml).
+//
+// Variáveis não secretas:
+//   SYNC_STALE_AFTER_MINUTES — idade máxima do último sync antes de a API
+//                              marcar stale:true (padrão 1440 = 24h; 0 = nunca)
+//   APP_VERSION
 
 import { AppError, ErrorCodes } from './errors.js';
 
-const REQUIRED_SECRETS = ['TENANT_ID', 'CLIENT_ID', 'CLIENT_SECRET'];
-
-const GRAPH_BASE_URL = 'https://graph.microsoft.com/v1.0';
+export const KV_BINDING_NAME = 'INCIDENTS_KV';
 
 function parseIntInRange(raw, fallback, min, max) {
   const n = Number.parseInt(String(raw ?? ''), 10);
@@ -20,94 +21,45 @@ function parseIntInRange(raw, fallback, min, max) {
   return Math.min(max, Math.max(min, n));
 }
 
-function parseBoolean(raw, fallback = false) {
-  if (raw === undefined || raw === null || raw === '') return fallback;
-  return ['true', '1', 'yes'].includes(String(raw).trim().toLowerCase());
+/** Nomes do que está faltando (nunca valores) — seguro para log/health. */
+export function missingConfiguration(env = {}) {
+  const missing = [];
+  if (!String(env.SYNC_SECRET ?? '').trim()) missing.push('SYNC_SECRET');
+  if (!env[KV_BINDING_NAME]) missing.push(KV_BINDING_NAME);
+  return missing;
 }
 
-function normalizeSitePath(raw) {
-  const path = String(raw || '/sites/NUMAD').trim();
-  const withSlash = path.startsWith('/') ? path : `/${path}`;
-  return withSlash.replace(/\/+$/, '') || '/';
-}
-
-function normalizeFilePath(raw) {
-  const clean = String(raw || 'DashboardSOC/soc_data.json')
-    .trim()
-    .replace(/^\/+/, '');
-  if (clean.split('/').some((segment) => segment === '..')) {
-    throw new AppError(
-      ErrorCodes.CONFIGURATION_ERROR,
-      'Configuração inválida: FILE_PATH não pode conter "..".',
-      { status: 500 },
-    );
-  }
-  return clean;
-}
-
-/**
- * Retorna apenas quais segredos estão faltando (nomes, nunca valores).
- * Usado pelo /api/health e pelos logs.
- */
-export function missingSecrets(env = {}) {
-  return REQUIRED_SECRETS.filter(
-    (name) => !String(env[name] ?? '').trim(),
-  );
-}
-
-/**
- * Monta a configuração efetiva. Não lança por segredo ausente — quem decide
- * é requireConfig(); aqui apenas normalizamos os valores.
- */
 export function getConfig(env = {}) {
-  const tenantId = String(env.TENANT_ID ?? '').trim();
-
   return {
-    tenantId,
-    clientId: String(env.CLIENT_ID ?? '').trim(),
-    clientSecret: String(env.CLIENT_SECRET ?? ''),
-    tokenUrl: tenantId
-      ? `https://login.microsoftonline.com/${encodeURIComponent(tenantId)}/oauth2/v2.0/token`
-      : '',
-    graphBaseUrl: GRAPH_BASE_URL,
-    siteHostname: String(env.SITE_HOSTNAME || 'tjdf.sharepoint.com').trim(),
-    sitePath: normalizeSitePath(env.SITE_PATH),
-    // Site ID opcional: se informado, a busca por hostname/caminho é pulada.
-    siteId: String(env.GRAPH_SITE_ID ?? '').trim(),
-    driveName: String(env.DRIVE_NAME || 'Documentos Compartilhados').trim(),
-    filePath: normalizeFilePath(env.FILE_PATH),
-    cacheTtlMs:
-      parseIntInRange(env.CACHE_TTL_SECONDS, 60, 0, 3600) * 1000,
-    requestTimeoutMs: parseIntInRange(env.REQUEST_TIMEOUT_MS, 15_000, 1000, 60_000),
-    maxRetries: parseIntInRange(env.GRAPH_MAX_RETRIES, 3, 0, 5),
-    healthDeepCheck: parseBoolean(env.HEALTH_DEEP_CHECK, false),
+    syncSecret: String(env.SYNC_SECRET ?? ''),
+    hasKvBinding: Boolean(env[KV_BINDING_NAME]),
+    staleAfterMs:
+      parseIntInRange(env.SYNC_STALE_AFTER_MINUTES, 1440, 0, 100_800) * 60_000,
     appVersion: String(env.APP_VERSION || '1.0.0').trim() || '1.0.0',
   };
 }
 
-/** Configuração válida ou AppError CONFIGURATION_ERROR (sem vazar valores). */
-export function requireConfig(env = {}) {
-  const missing = missingSecrets(env);
-  if (missing.length > 0) {
-    const err = new AppError(
-      ErrorCodes.CONFIGURATION_ERROR,
-      'Configuração incompleta no servidor.',
-      { status: 500 },
-    );
-    err.missingConfig = missing; // apenas nomes — seguro para log/health
-    throw err;
+function configurationError(missing) {
+  const err = new AppError(
+    ErrorCodes.CONFIGURATION_ERROR,
+    'Configuração incompleta no servidor.',
+    { status: 500 },
+  );
+  err.missingConfig = missing; // apenas nomes — seguro para log/health
+  return err;
+}
+
+/** Exige segredo + KV (usado pelo POST /api/sync). */
+export function requireSyncConfig(env = {}) {
+  const missing = missingConfiguration(env);
+  if (missing.length > 0) throw configurationError(missing);
+  return getConfig(env);
+}
+
+/** Exige apenas o binding KV (usado pelo GET /api/incidents). */
+export function requireKvBinding(env = {}) {
+  if (!env[KV_BINDING_NAME]) {
+    throw configurationError([KV_BINDING_NAME]);
   }
-  const config = getConfig(env);
-  if (
-    config.tenantId.includes('/') ||
-    config.tenantId.includes('\\') ||
-    config.tenantId.includes('..')
-  ) {
-    throw new AppError(
-      ErrorCodes.CONFIGURATION_ERROR,
-      'Configuração inválida no servidor.',
-      { status: 500 },
-    );
-  }
-  return config;
+  return env[KV_BINDING_NAME];
 }

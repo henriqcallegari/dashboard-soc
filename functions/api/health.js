@@ -1,18 +1,18 @@
 // GET /api/health — saúde da aplicação, sem dados sensíveis.
 //
-// Nunca retorna Tenant ID, Client ID, Client Secret, tokens, Site ID,
-// nomes de analistas ou incidentes. Retorna apenas booleanos/códigos.
+// Nunca retorna SYNC_SECRET, nem dados de incidentes. Retorna apenas
+// booleanos/códigos e o instante do último sync.
 //
-// ?deep=1 (ou HEALTH_DEEP_CHECK=true) tenta, adicionalmente, resolver o
-// site e a biblioteca no Graph — útil no roteiro de validação pós-deploy.
-// Deve ficar atrás do Cloudflare Access junto com o restante de /api/*.
+// ?deep=1 lê o KV e informa se já existe dado sincronizado e quando foi.
 
-import { incidentsCache } from '../_lib/cache.js';
-import { getConfig, missingSecrets } from '../_lib/config.js';
+import {
+  getConfig,
+  missingConfiguration,
+} from '../_lib/config.js';
 import { ErrorCodes } from '../_lib/errors.js';
 import { jsonResponse } from '../_lib/http.js';
 import { logInfo, logWarn } from '../_lib/logger.js';
-import { getServices } from '../_lib/services.js';
+import { createIncidentsStore } from '../_lib/store.js';
 
 export async function onRequest(context) {
   const request = context.request;
@@ -31,37 +31,34 @@ export async function onRequest(context) {
   }
 
   const env = context.env || {};
-  const missing = missingSecrets(env);
+  const missing = missingConfiguration(env);
   const config = getConfig(env);
-  const cached = incidentsCache.get();
 
   const url = new URL(request.url);
-  const deepRequested =
-    url.searchParams.get('deep') === '1' || config.healthDeepCheck;
+  const deepRequested = url.searchParams.get('deep') === '1';
 
   const checks = {
     configuration: { ok: missing.length === 0, missing },
-    cache: {
-      hasIncidents: Boolean(cached?.value),
-      fetchedAt: cached ? new Date(cached.fetchedAtMs).toISOString() : null,
-    },
+    storage: { bindingPresent: config.hasKvBinding },
   };
 
   let ok = missing.length === 0;
 
-  if (deepRequested && ok) {
+  if (deepRequested && config.hasKvBinding) {
     try {
-      const { sharePoint } = getServices(env);
-      const graph = await sharePoint.checkGraphAccess();
-      checks.graph = { ok: true, ...graph };
+      const store = createIncidentsStore({ kv: env.INCIDENTS_KV });
+      const record = await store.getRecord();
+      checks.storage.hasData = Boolean(record);
+      checks.storage.updatedAt = record ? record.updatedAt : null;
+      checks.storage.ok = Boolean(record);
+      if (!record) {
+        ok = false;
+        checks.storage.code = ErrorCodes.DATA_NOT_SYNCED;
+      }
     } catch (error) {
       ok = false;
-      checks.graph = {
-        ok: false,
-        siteReachable: false,
-        driveFound: false,
-        code: error?.code || 'UNKNOWN',
-      };
+      checks.storage.ok = false;
+      checks.storage.code = error?.code || 'UNKNOWN';
       logWarn('health_deep_check_failed', { code: error?.code });
     }
   }

@@ -1,18 +1,18 @@
-// GET /api/incidents — incidentes do SharePoint via Microsoft Graph.
+// GET /api/incidents — incidentes do último sync (Cloudflare KV).
 //
-// Mesmo origem do frontend (Cloudflare Pages + Pages Functions), portanto
-// nenhuma chamada direta do navegador ao SharePoint e nenhum CORS.
-// A rota deve ficar atrás do Cloudflare Access (ver README.md).
+// O JSON é gravado pelo Power Automate via POST /api/sync; aqui apenas
+// lemos o registro mais recente. A mesma origem do frontend (Pages)
+// mantém tudo sem CORS. A rota fica atrás do Cloudflare Access.
 //
-// Resposta:
-//   { success, count, lastUpdated, source, stale, data[] }
-// `lastUpdated` é o instante em que os dados foram efetivamente lidos do
-// SharePoint; `source` indica "sharepoint" | "cache" | "stale-cache".
+// Resposta: { success, count, lastUpdated, source, stale, data[] }
+// `lastUpdated` é o instante do último sync bem-sucedido; `stale:true`
+// quando esse instante está além de SYNC_STALE_AFTER_MINUTES.
 
+import { getConfig, requireKvBinding } from '../_lib/config.js';
 import { AppError, ErrorCodes } from '../_lib/errors.js';
 import { errorResponse, jsonResponse } from '../_lib/http.js';
 import { logError, logInfo } from '../_lib/logger.js';
-import { getServices } from '../_lib/services.js';
+import { createIncidentsStore } from '../_lib/store.js';
 
 export async function onRequest(context) {
   const startedAt = Date.now();
@@ -32,33 +32,39 @@ export async function onRequest(context) {
   }
 
   try {
-    const { incidents } = getServices(context.env);
-    const url = new URL(request.url);
-    const refreshParam = url.searchParams.get('refresh');
-    const forceRefresh = refreshParam === '1' || refreshParam === 'true';
+    const kv = requireKvBinding(context.env);
+    const config = getConfig(context.env);
+    const store = createIncidentsStore({ kv });
+    const record = await store.getRecord();
 
-    const result = await incidents.getIncidents({ forceRefresh });
+    if (!record) {
+      throw new AppError(
+        ErrorCodes.DATA_NOT_SYNCED,
+        'Nenhum dado sincronizado ainda. Verifique o fluxo do Power Automate.',
+        { status: 503 },
+      );
+    }
 
-    const durationMs = Date.now() - startedAt;
+    const ageMs = Date.now() - record.updatedAtDate.getTime();
+    const stale = config.staleAfterMs > 0 && ageMs > config.staleAfterMs;
+
     logInfo('api_incidents_ok', {
       status: 200,
-      durationMs,
-      count: result.data.length,
-      source: result.source,
-      stale: result.stale,
+      durationMs: Date.now() - startedAt,
+      count: record.count,
+      source: 'kv',
+      stale,
     });
 
     return jsonResponse({
       success: true,
-      count: result.data.length,
-      lastUpdated: result.fetchedAt.toISOString(),
-      source: result.source,
-      stale: result.stale,
-      ...(result.warningCode ? { warningCode: result.warningCode } : {}),
-      data: result.data,
+      count: record.count,
+      lastUpdated: record.updatedAt,
+      source: 'kv',
+      stale,
+      data: record.data,
     });
   } catch (error) {
-    const durationMs = Date.now() - startedAt;
     const appError =
       error instanceof AppError
         ? error
@@ -67,8 +73,7 @@ export async function onRequest(context) {
     logError('api_incidents_error', {
       code: appError.code,
       status: appError.status,
-      upstreamStatus: appError.upstreamStatus ?? undefined,
-      durationMs,
+      durationMs: Date.now() - startedAt,
       missingConfig: appError.missingConfig,
     });
 
