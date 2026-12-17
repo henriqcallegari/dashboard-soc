@@ -34,6 +34,24 @@ export function formatDate(val) {
   });
 }
 
+/** Intervalos de atualização automática oferecidos na tela (ms; 0 = manual). */
+export const REFRESH_INTERVALS_MS = Object.freeze([
+  0, 60_000, 300_000, 600_000, 1_800_000,
+]);
+
+export const DEFAULT_REFRESH_INTERVAL_MS = 600_000;
+
+/**
+ * Normaliza um valor (select/localStorage) para um intervalo válido.
+ * Qualquer valor fora da lista vira o padrão de 10 minutos.
+ */
+export function normalizeRefreshIntervalMs(value) {
+  const parsed = Number.parseInt(String(value ?? ''), 10);
+  return REFRESH_INTERVALS_MS.includes(parsed)
+    ? parsed
+    : DEFAULT_REFRESH_INTERVAL_MS;
+}
+
 export function formatDuration(mins) {
   if (mins === null || mins === undefined || isNaN(mins)) return '--';
   return mins < 60 ? `${mins.toFixed(1)} min` : `${(mins / 60).toFixed(1)} h`;

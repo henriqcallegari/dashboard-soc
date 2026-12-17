@@ -19,6 +19,7 @@ import {
   normalizeClassification,
   normalizeIncidents,
   normalizeItem,
+  normalizeRefreshIntervalMs,
   sortByCreateDesc,
 } from '../public/js/utils.js';
 import { sampleIncidentFromSpec, sampleIncidents } from './fixtures.js';
@@ -82,6 +83,20 @@ test('escapeHtml neutraliza markup vindo do JSON (anti-XSS)', () => {
     Title: '<b>titulo</b>',
   });
   assert.equal(escapeHtml(item.Title), '&lt;b&gt;titulo&lt;/b&gt;');
+});
+
+test('intervalo de atualização automática: só valores oferecidos na tela', () => {
+  assert.equal(normalizeRefreshIntervalMs('0'), 0);
+  assert.equal(normalizeRefreshIntervalMs('60000'), 60_000);
+  assert.equal(normalizeRefreshIntervalMs('300000'), 300_000);
+  assert.equal(normalizeRefreshIntervalMs('600000'), 600_000);
+  assert.equal(normalizeRefreshIntervalMs('1800000'), 1_800_000);
+  assert.equal(normalizeRefreshIntervalMs(60000), 60_000);
+  // Fora da lista ou inválido -> padrão de 10 minutos.
+  assert.equal(normalizeRefreshIntervalMs('12345'), 600_000);
+  assert.equal(normalizeRefreshIntervalMs('abc'), 600_000);
+  assert.equal(normalizeRefreshIntervalMs(null), 600_000);
+  assert.equal(normalizeRefreshIntervalMs(undefined), 600_000);
 });
 
 test('normalização de classificações mescla variantes só por caixa/espaços', () => {

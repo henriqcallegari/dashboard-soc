@@ -18,6 +18,7 @@
       <p>
         Monitoramento Contínuo de Incidentes, Triagem e SLAs
         <span class="status-pill" id="lastUpdate" role="status" aria-live="polite">Carregando dados...</span>
+        <span class="status-pill" id="nextUpdate"></span>
       </p>
     </div>
 
@@ -52,6 +53,14 @@
         <input type="date" id="dateStart" aria-label="Data inicial do período personalizado" />
         <input type="date" id="dateEnd" aria-label="Data final do período personalizado" />
       </span>
+
+      <select id="refreshInterval" aria-label="Intervalo de atualização automática">
+        <option value="0">Atualização: Manual</option>
+        <option value="60000">Atualização: 1 min</option>
+        <option value="300000">Atualização: 5 min</option>
+        <option value="600000" selected>Atualização: 10 min</option>
+        <option value="1800000">Atualização: 30 min</option>
+      </select>
 
       <button type="button" id="refreshButton">
         Atualizar Agora

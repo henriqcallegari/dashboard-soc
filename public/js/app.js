@@ -1,7 +1,7 @@
 // Dashboard SOC — lógica de tela.
 //
 // Fonte de dados: exclusivamente GET /api/incidents (mesma origem).
-// Atualização automática a cada 10 minutos (telão em modo quiosque);
+// Atualização automática em intervalo escolhível (padrão 10 min, telão);
 // o botão manual força a releitura ignorando o cache de 60s do backend.
 //
 // Segurança: nenhum conteúdo dinâmico é inserido via innerHTML. A tabela
@@ -24,22 +24,27 @@ import {
   incidentMttrMinutes,
   isClosed,
   normalizeIncidents,
+  normalizeRefreshIntervalMs,
   sortByCreateDesc,
 } from './utils.js';
 
-const AUTO_REFRESH_MS = 10 * 60 * 1000;
+const REFRESH_INTERVAL_STORAGE_KEY = 'soc-refresh-interval-ms';
 
 let rawItems = [];
 let charts = {};
 let isLoading = false;
 let lastSuccessfulLoadMs = 0;
+let autoRefreshMs = normalizeRefreshIntervalMs(null);
+let autoRefreshTimer = null;
+let nextRefreshAtMs = null;
 
 const el = {};
 function cacheElements() {
   for (const id of [
     'lastUpdate', 'refreshButton', 'banner', 'bannerText', 'bannerRetry',
     'filterSev', 'filterStatus', 'filterClass', 'filterAnalyst',
-    'filterPeriod', 'customPeriod', 'dateStart', 'dateEnd',
+    'filterPeriod', 'customPeriod', 'dateStart', 'dateEnd', 'refreshInterval',
+    'nextUpdate',
     'searchInput', 'kpiTotal', 'kpiTotalCardSub', 'kpiOpen', 'kpiTotalSub', 'kpiNoAck', 'kpiMtta',
     'kpiMttr', 'kpiTp', 'kpiTpSub', 'kpiFp', 'kpiFpSub', 'tableBody',
     'chartSeverity', 'chartTrend', 'chartClass',
@@ -389,6 +394,64 @@ async function loadData({ refresh = false } = {}) {
     isLoading = false;
     el.refreshButton.disabled = false;
     el.refreshButton.textContent = originalLabel;
+    scheduleAutoRefresh();
+  }
+}
+
+// ---------------------------------------------------------------------
+// Atualização automática (intervalo escolhível, persistido no navegador)
+// ---------------------------------------------------------------------
+
+function updateCountdownText() {
+  if (!el.nextUpdate) return;
+  if (isLoading) {
+    el.nextUpdate.textContent = '• atualizando...';
+    return;
+  }
+  if (!autoRefreshMs) {
+    el.nextUpdate.textContent = '• atualização automática desligada';
+    return;
+  }
+  if (!nextRefreshAtMs) return;
+  const remainingMs = Math.max(0, nextRefreshAtMs - Date.now());
+  const totalSeconds = Math.ceil(remainingMs / 1000);
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = String(totalSeconds % 60).padStart(2, '0');
+  el.nextUpdate.textContent = `• próxima atualização em ${minutes}:${seconds}`;
+}
+
+function scheduleAutoRefresh() {
+  if (autoRefreshTimer) {
+    clearInterval(autoRefreshTimer);
+    autoRefreshTimer = null;
+  }
+  if (autoRefreshMs > 0) {
+    nextRefreshAtMs = Date.now() + autoRefreshMs;
+    autoRefreshTimer = setInterval(() => loadData(), autoRefreshMs);
+  } else {
+    nextRefreshAtMs = null;
+  }
+  updateCountdownText();
+}
+
+function loadStoredRefreshInterval() {
+  try {
+    return normalizeRefreshIntervalMs(
+      window.localStorage.getItem(REFRESH_INTERVAL_STORAGE_KEY),
+    );
+  } catch {
+    return normalizeRefreshIntervalMs(null);
+  }
+}
+
+function storeRefreshInterval() {
+  try {
+    window.localStorage.setItem(
+      REFRESH_INTERVAL_STORAGE_KEY,
+      String(autoRefreshMs),
+    );
+  } catch {
+    /* armazenamento indisponível: a escolha vale só nesta sessão */
   }
 }
 
@@ -409,6 +472,13 @@ function bindEvents() {
   for (const dateInput of [el.dateStart, el.dateEnd]) {
     dateInput.addEventListener('change', render);
   }
+
+  el.refreshInterval.addEventListener('change', () => {
+    autoRefreshMs = normalizeRefreshIntervalMs(el.refreshInterval.value);
+    el.refreshInterval.value = String(autoRefreshMs);
+    storeRefreshInterval();
+    scheduleAutoRefresh();
+  });
   el.refreshButton.addEventListener('click', () => loadData({ refresh: true }));
   el.bannerRetry?.addEventListener('click', () => loadData({ refresh: true }));
 
@@ -416,7 +486,8 @@ function bindEvents() {
   document.addEventListener('visibilitychange', () => {
     if (
       document.visibilityState === 'visible' &&
-      Date.now() - lastSuccessfulLoadMs > AUTO_REFRESH_MS
+      autoRefreshMs > 0 &&
+      Date.now() - lastSuccessfulLoadMs > autoRefreshMs
     ) {
       loadData();
     }
@@ -429,9 +500,12 @@ function bindEvents() {
 }
 
 cacheElements();
+autoRefreshMs = loadStoredRefreshInterval();
+el.refreshInterval.value = String(autoRefreshMs);
 bindEvents();
+scheduleAutoRefresh();
+setInterval(updateCountdownText, 1000);
 loadData();
-setInterval(() => loadData(), AUTO_REFRESH_MS);
 
 // Exportado apenas para permitir inspeção manual no console do navegador.
 window.__socLoadData = loadData;
