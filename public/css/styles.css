@@ -1,6 +1,7 @@
 /* SOC Command Center — estilos extraídos do teste.html original,
    com pequenos acréscimos marcados como "NOVO" (banner, busca, muted). */
 :root {
+  color-scheme: dark;
   --bg: #0B1120;
   --card: #111827;
   --border: #1F2937;
@@ -120,6 +121,17 @@ button:disabled {
   flex-shrink: 0;
 }
 
+/* NOVO: período personalizado (2 inputs de data lado a lado) */
+.custom-period {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.custom-period[hidden] {
+  display: none;
+}
+
 /* NOVO: substitui estilos inline removidos do HTML */
 .muted { color: #64748B; }
 .search-input { width: 280px; }
@@ -128,7 +140,7 @@ button:disabled {
 /* KPIs */
 .kpi-grid {
   display: grid;
-  grid-template-columns: repeat(6, 1fr);
+  grid-template-columns: repeat(7, 1fr);
   gap: 12px;
   margin-bottom: 16px;
 }
@@ -278,6 +290,12 @@ a.link-btn {
 
 a.link-btn:hover {
   text-decoration: underline;
+}
+
+@media (max-width: 1400px) {
+  .kpi-grid {
+    grid-template-columns: repeat(4, 1fr);
+  }
 }
 
 @media (max-width: 1100px) {

@@ -10,7 +10,6 @@
 
 import { fetchIncidents } from './api.js';
 import {
-  cleanExternalUrl,
   computeKpis,
   countByClassification,
   countBySeverityAndStatus,
@@ -19,6 +18,10 @@ import {
   formatDate,
   formatDuration,
   getFilterOptions,
+  getPeriodRange,
+  getReferenceDate,
+  incidentMttaMinutes,
+  incidentMttrMinutes,
   isClosed,
   normalizeIncidents,
   sortByCreateDesc,
@@ -36,7 +39,8 @@ function cacheElements() {
   for (const id of [
     'lastUpdate', 'refreshButton', 'banner', 'bannerText', 'bannerRetry',
     'filterSev', 'filterStatus', 'filterClass', 'filterAnalyst',
-    'searchInput', 'kpiOpen', 'kpiTotalSub', 'kpiNoAck', 'kpiMtta',
+    'filterPeriod', 'customPeriod', 'dateStart', 'dateEnd',
+    'searchInput', 'kpiTotal', 'kpiTotalCardSub', 'kpiOpen', 'kpiTotalSub', 'kpiNoAck', 'kpiMtta',
     'kpiMttr', 'kpiTp', 'kpiTpSub', 'kpiFp', 'kpiFpSub', 'tableBody',
     'chartSeverity', 'chartTrend', 'chartClass',
   ]) {
@@ -128,16 +132,6 @@ function dashCellWhenEmpty(text) {
   return td;
 }
 
-function externalLink(url, label) {
-  const a = document.createElement('a');
-  a.className = 'link-btn';
-  a.href = url;
-  a.target = '_blank';
-  a.rel = 'noopener noreferrer';
-  a.textContent = label;
-  return a;
-}
-
 function renderTable(items) {
   const sorted = sortByCreateDesc(items);
   const rows = [];
@@ -145,7 +139,7 @@ function renderTable(items) {
   if (sorted.length === 0) {
     const tr = document.createElement('tr');
     const td = document.createElement('td');
-    td.colSpan = 9;
+    td.colSpan = 10;
     td.className = 'muted';
     td.textContent = 'Nenhum incidente encontrado para os filtros atuais.';
     tr.append(td);
@@ -180,16 +174,10 @@ function renderTable(items) {
       tr.append(dashCellWhenEmpty(item.AnalistaResolucao));
       tr.append(textCell(item.Classificacao));
 
-      const linksCell = document.createElement('td');
-      const defenderUrl = cleanExternalUrl(item.DefenderURL);
-      const sentinelUrl = cleanExternalUrl(item.SentinelURL);
-      if (defenderUrl) linksCell.append(externalLink(defenderUrl, 'Defender ↗'));
-      if (sentinelUrl) linksCell.append(externalLink(sentinelUrl, 'Sentinel ↗'));
-      if (!linksCell.hasChildNodes()) {
-        linksCell.textContent = '--';
-        linksCell.classList.add('muted');
-      }
-      tr.append(linksCell);
+      const mtta = incidentMttaMinutes(item);
+      const mttr = incidentMttrMinutes(item);
+      tr.append(dashCellWhenEmpty(mtta !== null ? formatDuration(mtta) : ''));
+      tr.append(dashCellWhenEmpty(mttr !== null ? formatDuration(mttr) : ''));
 
       rows.push(tr);
     }
@@ -308,16 +296,29 @@ function renderCharts(items) {
 // ---------------------------------------------------------------------
 
 function render() {
+  const periodRange = getPeriodRange(
+    el.filterPeriod.value,
+    getReferenceDate(rawItems),
+    el.dateStart.value,
+    el.dateEnd.value,
+  );
   const items = filterIncidents(rawItems, {
     severity: el.filterSev.value,
     status: el.filterStatus.value,
     classification: el.filterClass.value,
     analyst: el.filterAnalyst.value,
     query: el.searchInput.value,
+    startMs: periodRange.startMs,
+    endMs: periodRange.endMs,
   });
 
   const kpis = computeKpis(items);
 
+  el.kpiTotal.textContent = String(kpis.total);
+  el.kpiTotalCardSub.textContent =
+    kpis.total === rawItems.length
+      ? 'todos os incidentes carregados'
+      : 'no recorte filtrado';
   el.kpiOpen.textContent = String(kpis.open);
   el.kpiTotalSub.textContent = `de ${kpis.total} incidentes filtrados`;
   el.kpiNoAck.textContent = String(kpis.noAck);
@@ -356,9 +357,11 @@ async function loadData({ refresh = false } = {}) {
     const effective = envelope.lastUpdated
       ? new Date(envelope.lastUpdated)
       : new Date();
+    // Cabeçalho em horário de Brasília (UTC-3), independente da máquina;
+    // as datas da tabela seguem em UTC como na fonte (ver utils.formatDate).
     const effectiveLabel = Number.isNaN(effective.getTime())
-      ? new Date().toLocaleTimeString('pt-BR')
-      : effective.toLocaleTimeString('pt-BR');
+      ? new Date().toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo' })
+      : effective.toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo' });
 
     el.lastUpdate.textContent =
       `• Atualizado às ${effectiveLabel} ` +
@@ -398,6 +401,14 @@ function bindEvents() {
     el[id].addEventListener('change', render);
   }
   el.searchInput.addEventListener('input', render);
+
+  el.filterPeriod.addEventListener('change', () => {
+    el.customPeriod.hidden = el.filterPeriod.value !== 'custom';
+    render();
+  });
+  for (const dateInput of [el.dateStart, el.dateEnd]) {
+    dateInput.addEventListener('change', render);
+  }
   el.refreshButton.addEventListener('click', () => loadData({ refresh: true }));
   el.bannerRetry?.addEventListener('click', () => loadData({ refresh: true }));
 

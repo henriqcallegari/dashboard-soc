@@ -38,6 +38,21 @@
         <option value="">Analista: Todos</option>
       </select>
 
+      <select id="filterPeriod" aria-label="Filtrar por período">
+        <option value="all">Período: Todos</option>
+        <option value="today">Período: Hoje</option>
+        <option value="24h">Período: Últimas 24h</option>
+        <option value="7d">Período: Últimos 7 dias</option>
+        <option value="30d">Período: Últimos 30 dias</option>
+        <option value="month">Período: Mês atual</option>
+        <option value="custom">Período: Personalizado</option>
+      </select>
+
+      <span class="custom-period" id="customPeriod" hidden>
+        <input type="date" id="dateStart" aria-label="Data inicial do período personalizado" />
+        <input type="date" id="dateEnd" aria-label="Data final do período personalizado" />
+      </span>
+
       <button type="button" id="refreshButton">
         Atualizar Agora
       </button>
@@ -52,6 +67,12 @@
 
   <!-- KPIs -->
   <section class="kpi-grid">
+
+    <div class="kpi">
+      <div class="label">Total de Alertas</div>
+      <div class="value" id="kpiTotal">0</div>
+      <div class="sub" id="kpiTotalCardSub">todos os incidentes carregados</div>
+    </div>
 
     <div class="kpi red">
       <div class="label">Alertas Abertos</div>
@@ -144,7 +165,8 @@
             <th>Reconhecido por</th>
             <th>Resolvido por</th>
             <th>Classificação</th>
-            <th>Portais</th>
+            <th>MTTA</th>
+            <th>MTTR</th>
           </tr>
         </thead>
 

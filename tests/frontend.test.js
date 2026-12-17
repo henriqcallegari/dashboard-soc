@@ -5,12 +5,18 @@ import { test } from 'node:test';
 import {
   cleanExternalUrl,
   computeKpis,
+  formatDate,
   countByClassification,
   countBySeverityAndStatus,
   escapeHtml,
   evolutionByDay,
   filterIncidents,
   getFilterOptions,
+  getPeriodRange,
+  getReferenceDate,
+  incidentMttaMinutes,
+  incidentMttrMinutes,
+  normalizeClassification,
   normalizeIncidents,
   normalizeItem,
   sortByCreateDesc,
@@ -25,7 +31,7 @@ test('normalização: campos reais Title/URL/SentinelURL/Acknowledge', () => {
   assert.equal(item.AnalistaResolucao, 'Analista Um');
   assert.equal(item.DefenderURL, ''); // URL null -> vazio
   assert.equal(item.SentinelURL, ''); // "- - -" -> vazio
-  assert.equal(item.Classificacao, 'False positive (FP)');
+  assert.equal(item.Classificacao, 'False Positive (FP)'); // grafia canônica
 });
 
 test('normalização: URL vira Defender e Sentinel válido é mantido', () => {
@@ -76,6 +82,91 @@ test('escapeHtml neutraliza markup vindo do JSON (anti-XSS)', () => {
     Title: '<b>titulo</b>',
   });
   assert.equal(escapeHtml(item.Title), '&lt;b&gt;titulo&lt;/b&gt;');
+});
+
+test('normalização de classificações mescla variantes só por caixa/espaços', () => {
+  assert.equal(normalizeClassification('True positive (TP)'), 'True Positive (TP)');
+  assert.equal(normalizeClassification('TRUE POSITIVE (tp)'), 'True Positive (TP)');
+  assert.equal(normalizeClassification('  false   positive (fp) '), 'False Positive (FP)');
+  assert.equal(normalizeClassification('False positive (FP)'), 'False Positive (FP)');
+  assert.equal(normalizeClassification('Benign positive'), 'Benign Positive');
+  assert.equal(normalizeClassification('BENIGN POSITIVE'), 'Benign Positive');
+  assert.equal(normalizeClassification('OUTROS'), 'Outros');
+  assert.equal(normalizeClassification('Nao classificado'), 'Não classificado');
+  assert.equal(normalizeClassification(''), 'Não classificado');
+  assert.equal(normalizeClassification('Categoria nova X'), 'Categoria nova X');
+
+  const a = normalizeItem({ Classificacao: 'True positive (TP)' });
+  const b = normalizeItem({ Classificacao: 'True Positive (TP)' });
+  assert.equal(a.Classificacao, b.Classificacao);
+});
+
+test('MTTA/MTTR por incidente (regras iguais às dos KPIs)', () => {
+  const closed = {
+    CreateTime: '2026-12-01T10:00:00Z',
+    AcknowledgeTime: '2026-12-01T10:30:00Z',
+    ResolucaoTime: '2026-12-01T12:00:00Z',
+    Status: 'Fechado',
+  };
+  assert.equal(incidentMttaMinutes(closed), 30);
+  assert.equal(incidentMttrMinutes(closed), 120);
+
+  const open = { ...closed, Status: 'New' };
+  assert.equal(incidentMttaMinutes(open), 30);
+  assert.equal(incidentMttrMinutes(open), null); // MTTR só para fechados
+
+  assert.equal(incidentMttaMinutes({ ...closed, AcknowledgeTime: null }), null);
+  assert.equal(
+    incidentMttaMinutes({ ...closed, AcknowledgeTime: '2026-12-01T09:00:00Z' }),
+    null,
+  );
+});
+
+test('períodos fixos e personalizados do filtro de datas', () => {
+  const ref = new Date('2026-12-16T12:00:00Z');
+
+  assert.deepEqual(getPeriodRange('all', ref), { startMs: null, endMs: null });
+  assert.deepEqual(getPeriodRange('today', ref), {
+    startMs: Date.UTC(2026, 11, 16),
+    endMs: ref.getTime(),
+  });
+  assert.deepEqual(getPeriodRange('24h', ref), {
+    startMs: ref.getTime() - 86_400_000,
+    endMs: ref.getTime(),
+  });
+  assert.deepEqual(getPeriodRange('7d', ref).startMs, ref.getTime() - 7 * 86_400_000);
+  assert.deepEqual(getPeriodRange('30d', ref).startMs, ref.getTime() - 30 * 86_400_000);
+  assert.deepEqual(getPeriodRange('month', ref), {
+    startMs: Date.UTC(2026, 11, 1),
+    endMs: ref.getTime(),
+  });
+
+  const custom = getPeriodRange('custom', ref, '2026-12-01', '2026-12-02');
+  assert.equal(custom.startMs, Date.UTC(2026, 11, 1));
+  assert.equal(custom.endMs, Date.UTC(2026, 11, 2, 23, 59, 59, 999));
+
+  // Início/fim invertidos são trocados.
+  const swapped = getPeriodRange('custom', ref, '2026-12-10', '2026-12-01');
+  assert.equal(swapped.startMs, Date.UTC(2026, 11, 1));
+  assert.equal(swapped.endMs, Date.UTC(2026, 11, 10, 23, 59, 59, 999));
+
+  const items = normalizeIncidents([
+    { IncidentID: '1', CreateTime: '2026-12-16T01:00:00Z' },
+    { IncidentID: '2', CreateTime: '2026-12-15T23:00:00Z' },
+    { IncidentID: '3', CreateTime: '2026-11-20T12:00:00Z' },
+  ]);
+  assert.equal(getReferenceDate(items).getTime(), Date.parse('2026-12-16T01:00:00Z'));
+
+  const range = getPeriodRange('custom', ref, '2026-12-01', '2026-12-15');
+  const filtered = filterIncidents(items, range);
+  assert.deepEqual(filtered.map((i) => i.IncidentID), ['2']);
+});
+
+test('formatDate: exibe o horário UTC como registrado na fonte (sem -3h)', () => {
+  assert.equal(formatDate('2026-12-16T16:11:05Z'), '16/12/2026, 16:11');
+  assert.equal(formatDate('2026-11-03T16:11:05Z'), '03/11/2026, 16:11');
+  assert.equal(formatDate(null), '--');
+  assert.equal(formatDate('invalid'), '--');
 });
 
 test('KPIs: abertos, aguardando ack, MTTA, MTTR e taxas TP/FP', () => {
@@ -141,7 +232,7 @@ test('filtros: severidade, status, classificação, analista e busca', () => {
   assert.equal(filterIncidents(items, { severity: 'High' }).length, 3);
   assert.equal(filterIncidents(items, { status: 'Fechado' }).length, 3);
   assert.equal(
-    filterIncidents(items, { classification: 'True positive (TP)' }).length,
+    filterIncidents(items, { classification: 'True Positive (TP)' }).length,
     1,
   );
   // Analista que só reconheceu (ainda não resolveu) também é filtrável.
@@ -181,7 +272,7 @@ test('agrupamentos dos gráficos e ordenação da tabela', () => {
   assert.equal(evo.byDay['2026-12-01'].closed, 2);
 
   const cls = countByClassification(items);
-  assert.equal(cls['False positive (FP)'], 2);
+  assert.equal(cls['False Positive (FP)'], 2);
 
   const sorted = sortByCreateDesc(items);
   assert.equal(sorted[0].IncidentID, '230147'); // 2026-12-02T08:00 é o mais novo
