@@ -11,7 +11,12 @@
 
 import { requireSyncConfig } from '../_lib/config.js';
 import { AppError, ErrorCodes } from '../_lib/errors.js';
-import { errorResponse, jsonResponse, secretMatches } from '../_lib/http.js';
+import {
+  errorResponse,
+  jsonResponse,
+  readTextWithLimit,
+  secretMatches,
+} from '../_lib/http.js';
 import { logError, logInfo } from '../_lib/logger.js';
 import {
   createIncidentsStore,
@@ -56,14 +61,7 @@ export async function onRequest(context) {
       );
     }
 
-    const text = await request.text();
-    if (text.length > MAX_SYNC_BODY_CHARS) {
-      return errorResponse(
-        new AppError(ErrorCodes.PAYLOAD_TOO_LARGE, 'JSON excede o tamanho máximo.', {
-          status: 413,
-        }),
-      );
-    }
+    const text = await readTextWithLimit(request, MAX_SYNC_BODY_CHARS);
 
     let payload;
     try {

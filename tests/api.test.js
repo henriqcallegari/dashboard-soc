@@ -230,7 +230,7 @@ test('health deep sem nenhum sync: degraded com DATA_NOT_SYNCED', async () => {
 
 const DROPBOX_URL =
   'https://www.dropbox.com/scl/fi/abc123/soc_data.json?rlkey=xyz&dl=1';
-const DROPBOX_LM = 'Wed, 16 Dec 2026 10:00:00 GMT';
+const DROPBOX_LM = new Date(Date.now() - 5 * 60 * 1000).toUTCString();
 
 async function withFetchStub(fn, callback) {
   const original = globalThis.fetch;
@@ -272,7 +272,7 @@ test('pull Dropbox: KV vazio busca no link, usa Last-Modified e cacheia 60s', as
     const body1 = await first.json();
     assert.equal(body1.source, 'dropbox');
     assert.equal(body1.count, sampleIncidents.length);
-    assert.equal(body1.lastUpdated, '2026-12-16T10:00:00.000Z');
+    assert.equal(body1.lastUpdated, new Date(DROPBOX_LM).toISOString());
     assert.equal(body1.stale, false);
     assert.equal(counter.calls, 1);
 
@@ -309,6 +309,21 @@ test('pull Dropbox: ?refresh=1 força nova busca mesmo com cache fresco', async 
   await withFetchStub(dropboxOkFetch(counter), async () => {
     await getIncidents(env);
     assert.equal(counter.calls, 1);
+
+    // Cooldown anti-abuso: refresh imediato NÃO busca de novo (<15s).
+    const immediate = await getIncidents(
+      env,
+      'http://localhost/api/incidents?refresh=1',
+    );
+    assert.equal(immediate.status, 200);
+    assert.equal(counter.calls, 1);
+
+    // Após o cooldown (snapshot com 30s), refresh=1 volta a buscar.
+    const key = [...kv.map.keys()][0];
+    const record = JSON.parse(kv.map.get(key));
+    record.fetchedAt = new Date(Date.now() - 30_000).toISOString();
+    kv.map.set(key, JSON.stringify(record));
+
     const refreshed = await getIncidents(
       env,
       'http://localhost/api/incidents?refresh=1',

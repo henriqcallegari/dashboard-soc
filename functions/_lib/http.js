@@ -31,6 +31,46 @@ export function errorResponse(appError) {
   );
 }
 
+/**
+ * Lê um corpo (Response/Request) como texto impondo um limite durante a
+ * leitura em streaming — nunca carrega um corpo arbitrário inteiro na
+ * memória antes de rejeitar. Lança AppError PAYLOAD_TOO_LARGE (413).
+ */
+export async function readTextWithLimit(bodySource, maxChars) {
+  const tooLarge = () =>
+    new AppError(ErrorCodes.PAYLOAD_TOO_LARGE, 'Corpo excede o tamanho máximo permitido.', {
+      status: 413,
+    });
+
+  if (!bodySource || typeof bodySource.getReader !== 'function') {
+    const text = await bodySource.text();
+    if (text.length > maxChars) throw tooLarge();
+    return text;
+  }
+
+  const reader = bodySource.getReader();
+  const decoder = new TextDecoder();
+  let output = '';
+  let totalBytes = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    totalBytes += value.byteLength;
+    if (totalBytes > maxChars) {
+      try {
+        await reader.cancel();
+      } catch {
+        /* ignore */
+      }
+      throw tooLarge();
+    }
+    output += decoder.decode(value, { stream: true });
+  }
+  output += decoder.decode();
+  if (output.length > maxChars) throw tooLarge();
+  return output;
+}
+
 /** Comparação de segredos em tempo aproximadamente constante. */
 export function secretMatches(provided, expected) {
   const a = String(provided ?? '');

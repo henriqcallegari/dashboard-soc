@@ -506,6 +506,3 @@ bindEvents();
 scheduleAutoRefresh();
 setInterval(updateCountdownText, 1000);
 loadData();
-
-// Exportado apenas para permitir inspeção manual no console do navegador.
-window.__socLoadData = loadData;

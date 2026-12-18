@@ -68,7 +68,7 @@ soc-dashboard/
 | `SYNC_SECRET` | **Secret** | Cloudflare Secret **e** `.dev.vars`/ambiente no PC do SOC (ou cabeçalho no PA) | Segredo compartilhado do sync push (64 caracteres aleatórios) |
 | `DROPBOX_FILE_URL` | **Secret** | Cloudflare Secret (terminal, nunca versionado) | Link compartilhado do Dropbox com `dl=1` para o Worker baixar o JSON (pull) |
 | `INCIDENTS_KV` | binding | `wrangler.toml` `[[kv_namespaces]]` | Namespace KV que guarda o snapshot dos incidentes |
-| `SYNC_STALE_AFTER_MINUTES` | variável | `wrangler.toml` | Idade máxima do último sync antes de `stale:true` (padrão `1440` = 24h; `0` = nunca) |
+| `SYNC_STALE_AFTER_MINUTES` | variável | `wrangler.toml` | Idade máxima do último sync antes de `stale:true` (padrão `120` = 2h; `0` = nunca) |
 | `APP_VERSION` | variável | `wrangler.toml` | Versão exibida no health |
 
 ⚠️ Nunca coloque `SYNC_SECRET` (nem o link do Dropbox, que é uma URL-capability)
@@ -358,7 +358,7 @@ Troubleshooting por código:
 | `DATA_NOT_SYNCED` (503) | Agente/fluxo de sync nunca concluiu | Rodar o agente com `-Once` (ou o fluxo) e conferir `soc-sync-agent.log` |
 | `401 UNAUTHORIZED` no sync | Segredo divergente entre agente/fluxo e Cloudflare | Reaplicar o mesmo valor nos dois lugares e testar de novo |
 | `400 INVALID_JSON_SHAPE` | Conteúdo enviado não é o array de incidentes | Conferir o caminho/conteúdo baixado do SharePoint |
-| `stale:true` no painel | Sem sync há mais de `SYNC_STALE_AFTER_MINUTES` (24h) | Verificar se o agente está rodando; token expirado pede `-Setup` de novo |
+| `stale:true` no painel | Sem sync há mais de `SYNC_STALE_AFTER_MINUTES` (2h) | Verificar fluxo/agente de sync; token expirado pede `-Setup` de novo |
 | `DROPBOX_FETCH_FAILED` (502) | Link do Dropbox inválido/expirado ou arquivo removido | Recriar o link (`dl=1`) e atualizar o secret `DROPBOX_FILE_URL` + redeploy |
 | `CONFIGURATION_ERROR` | `SYNC_SECRET` ou binding KV ausentes | Etapa B.1/B.2 (id do KV no `wrangler.toml` + secret) |
 | Dashboard pede login a cada acesso | Sessão do Access curta/expirada | Ajustar a duração da sessão da política (respeitando a política interna) |

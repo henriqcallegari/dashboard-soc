@@ -18,7 +18,7 @@ import {
   requireKvBinding,
 } from '../_lib/config.js';
 import { AppError, ErrorCodes } from '../_lib/errors.js';
-import { errorResponse, jsonResponse } from '../_lib/http.js';
+import { errorResponse, jsonResponse, readTextWithLimit } from '../_lib/http.js';
 import { logError, logInfo, logWarn } from '../_lib/logger.js';
 import {
   createIncidentsStore,
@@ -27,6 +27,9 @@ import {
 } from '../_lib/store.js';
 
 const PULL_CACHE_MS = 60_000;
+// Cooldown anti-abuso: mesmo com ?refresh=1, pulls repetidos dentro desta
+// janela servem o snapshot — evita martelar Dropbox/KV via spam de requests.
+const MIN_PULL_INTERVAL_MS = 15_000;
 
 /** Baixa e valida o JSON da URL de origem (Dropbox dl=1). */
 async function pullFromSource(url, timeoutMs) {
@@ -60,14 +63,7 @@ async function pullFromSource(url, timeoutMs) {
     );
   }
 
-  const text = await response.text();
-  if (text.length > MAX_SYNC_BODY_CHARS) {
-    throw new AppError(
-      ErrorCodes.DROPBOX_FETCH_FAILED,
-      'O arquivo de incidentes excede o tamanho máximo permitido.',
-      { status: 502 },
-    );
-  }
+  const text = await readTextWithLimit(response, MAX_SYNC_BODY_CHARS);
 
   let payload;
   try {
@@ -127,8 +123,11 @@ export async function onRequest(context) {
 
     const cacheFresh =
       record && Date.now() - record.fetchedAtDate.getTime() < PULL_CACHE_MS;
+    const pullDue =
+      !record ||
+      Date.now() - record.fetchedAtDate.getTime() >= MIN_PULL_INTERVAL_MS;
 
-    if (config.dropboxConfigured && (!cacheFresh || forceRefresh)) {
+    if (config.dropboxConfigured && pullDue && (!cacheFresh || forceRefresh)) {
       try {
         const pulled = await pullFromSource(
           normalizeSourceUrl(config.dropboxFileUrl),
